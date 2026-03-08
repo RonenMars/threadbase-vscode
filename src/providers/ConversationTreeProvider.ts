@@ -2,62 +2,116 @@ import * as vscode from 'vscode'
 import type { HistoryService } from '../services/HistoryService'
 import type { ConversationMeta } from '../core/types'
 
+// ─── File path tree (mirrors Electron ResultsList tree mode) ─────────
+
+interface FileTreeNode {
+  name: string           // display label (may be 'a/b/c' after compaction)
+  fullPath: string       // absolute filesystem path for this node
+  children: Map<string, FileTreeNode>
+  conversations: ConversationMeta[]
+  totalConversations: number
+}
+
+function buildFileTree(metas: ConversationMeta[]): FileTreeNode {
+  const root: FileTreeNode = {
+    name: '',
+    fullPath: '',
+    children: new Map(),
+    conversations: [],
+    totalConversations: 0,
+  }
+
+  for (const meta of metas) {
+    const parts = meta.projectPath.split('/').filter(Boolean)
+    let current = root
+    let pathSoFar = ''
+    for (const part of parts) {
+      pathSoFar += '/' + part
+      if (!current.children.has(part)) {
+        current.children.set(part, {
+          name: part,
+          fullPath: pathSoFar,
+          children: new Map(),
+          conversations: [],
+          totalConversations: 0,
+        })
+      }
+      current = current.children.get(part)!
+    }
+    current.conversations.push(meta)
+  }
+
+  function count(node: FileTreeNode): number {
+    let total = node.conversations.length
+    for (const child of node.children.values()) total += count(child)
+    node.totalConversations = total
+    return total
+  }
+  count(root)
+  return root
+}
+
+function compactTree(node: FileTreeNode): FileTreeNode {
+  // Recursively compact children first
+  const compacted = new Map<string, FileTreeNode>()
+  for (const [key, child] of node.children) {
+    compacted.set(key, compactTree(child))
+  }
+  node.children = compacted
+
+  // Collapse single-child chains that have no direct conversations
+  if (node.children.size === 1 && node.conversations.length === 0 && node.name !== '') {
+    const [, only] = Array.from(node.children.entries())[0]
+    node.name = node.name + '/' + only.name
+    node.fullPath = only.fullPath
+    node.children = only.children
+    node.conversations = only.conversations
+    node.totalConversations = only.totalConversations
+  }
+  return node
+}
+
+// ─── Tree Items ───────────────────────────────────────────────────────
+
 export class ConversationItem extends vscode.TreeItem {
-  constructor(
-    public readonly meta: ConversationMeta,
-    public readonly collapsibleState = vscode.TreeItemCollapsibleState.None,
-  ) {
+  constructor(public readonly meta: ConversationMeta) {
     const label = meta.preview
       ? meta.preview.replace(/\s+/g, ' ').trim().slice(0, 50)
       : meta.sessionId.slice(0, 8)
-    super(label, collapsibleState)
+    super(label, vscode.TreeItemCollapsibleState.None)
 
     this.description = formatTimeAgo(meta.timestamp)
     this.tooltip = meta.preview
     this.contextValue = 'conversation'
 
-    // No command on the item itself — opening is triggered via the inline action button.
-    // Icon: last message sender indicator
+    // No command on item click — opening is done via the inline action button.
     this.iconPath = meta.lastMessageSender === 'assistant'
       ? new vscode.ThemeIcon('comment')
       : new vscode.ThemeIcon('account')
   }
 }
 
-function formatTimeAgo(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime()
-  const totalSecs = Math.floor(diffMs / 1000)
-  const mins = Math.floor(totalSecs / 60)
-  const hours = Math.floor(mins / 60)
-  const days = Math.floor(hours / 24)
-
-  if (totalSecs < 60) return `${totalSecs}s ago`
-  if (mins < 60) return `${mins}m ago`
-  if (hours < 24) {
-    const remMins = mins % 60
-    return remMins > 0 ? `${hours}h ${remMins}m ago` : `${hours}h ago`
-  }
-  if (days === 1) return 'yesterday'
-  if (days < 7) return `${days}d ago`
-  if (days < 30) return `${Math.floor(days / 7)}w ago`
-  return new Date(iso).toLocaleDateString()
-}
-
-export class ProjectGroupItem extends vscode.TreeItem {
+export class PathSegmentItem extends vscode.TreeItem {
   constructor(
-    public readonly projectName: string,
-    public readonly projectPath: string,
-    public readonly count: number,
+    public readonly node: FileTreeNode,
+    public readonly depth: number = 0,
   ) {
-    super(projectName, vscode.TreeItemCollapsibleState.Expanded)
-    this.description = `${count} conversation${count !== 1 ? 's' : ''}`
-    this.contextValue = 'projectGroup'
+    // Root-level nodes start expanded; deeper nodes start collapsed
+    const state = depth === 0
+      ? vscode.TreeItemCollapsibleState.Expanded
+      : vscode.TreeItemCollapsibleState.Collapsed
+    super(node.name, state)
+
+    this.description = String(node.totalConversations)
+    this.tooltip = node.fullPath
     this.iconPath = new vscode.ThemeIcon('folder')
-    this.tooltip = projectPath
+    this.contextValue = 'pathSegment'
   }
 }
 
-export type TreeNode = ConversationItem | ProjectGroupItem
+export type TreeNode = ConversationItem | PathSegmentItem
+
+// ─── Provider ─────────────────────────────────────────────────────────
 
 export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNode> {
   private _onDidChangeTreeData = new vscode.EventEmitter<TreeNode | undefined | void>()
@@ -65,7 +119,6 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
   private searchQuery = ''
   private projectFilter: string | undefined
-  private readonly groupByProject = true
 
   constructor(private readonly service: HistoryService) {}
 
@@ -92,22 +145,29 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
       return [loading as TreeNode]
     }
 
-    // Children of a project group
-    if (element instanceof ProjectGroupItem) {
-      const allMeta = await this.service.getAllMeta()
-      const grouped = allMeta.filter(m => m.projectPath === element.projectPath)
-      const filtered = this.searchQuery
-        ? this.service.search(this.searchQuery, 10000, element.projectPath)
-            .map(r => grouped.find(m => m.id === r.id))
-            .filter((m): m is ConversationMeta => m !== undefined)
-        : grouped
-      return filtered
+    // Children of a path segment — sub-folders first, then direct conversations
+    if (element instanceof PathSegmentItem) {
+      const childDepth = element.depth + 1
+      const results: TreeNode[] = []
+
+      const sortedFolders = Array.from(element.node.children.values())
+        .sort((a, b) => b.totalConversations - a.totalConversations)
+      for (const child of sortedFolders) {
+        results.push(new PathSegmentItem(child, childDepth))
+      }
+
+      const sortedConvs = [...element.node.conversations]
         .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-        .map(m => new ConversationItem(m))
+      for (const meta of sortedConvs) {
+        results.push(new ConversationItem(meta))
+      }
+
+      return results
     }
 
     // Root level
     if (!element) {
+      // Search: flat list of matching conversations
       if (this.searchQuery) {
         const results = this.service.search(this.searchQuery, 100, this.projectFilter)
         const allMeta = await this.service.getAllMeta()
@@ -117,34 +177,36 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
           .map(m => new ConversationItem(m))
       }
 
+      // Normal: build compacted file-path tree
       const allMeta = await this.service.getAllMeta(this.projectFilter)
+      const tree = compactTree(buildFileTree(allMeta))
 
-      if (this.groupByProject) {
-        // Group by project path
-        const groups = new Map<string, ConversationMeta[]>()
-        for (const meta of allMeta) {
-          const existing = groups.get(meta.projectPath) ?? []
-          existing.push(meta)
-          groups.set(meta.projectPath, existing)
-        }
-
-        return Array.from(groups.entries())
-          .sort(([, a], [, b]) => {
-            const latestA = a.reduce((max, m) => Math.max(max, new Date(m.timestamp).getTime()), 0)
-            const latestB = b.reduce((max, m) => Math.max(max, new Date(m.timestamp).getTime()), 0)
-            return latestB - latestA
-          })
-          .map(([path, metas]) =>
-            new ProjectGroupItem(metas[0].projectName, path, metas.length)
-          )
-      }
-
-      return allMeta
-        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-        .slice(0, 200)
-        .map(m => new ConversationItem(m))
+      return Array.from(tree.children.values())
+        .sort((a, b) => b.totalConversations - a.totalConversations)
+        .map(node => new PathSegmentItem(node, 0))
     }
 
     return []
   }
+}
+
+// ─── Utilities ────────────────────────────────────────────────────────
+
+function formatTimeAgo(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime()
+  const totalSecs = Math.floor(diffMs / 1000)
+  const mins = Math.floor(totalSecs / 60)
+  const hours = Math.floor(mins / 60)
+  const days = Math.floor(hours / 24)
+
+  if (totalSecs < 60) return `${totalSecs}s ago`
+  if (mins < 60) return `${mins}m ago`
+  if (hours < 24) {
+    const remMins = mins % 60
+    return remMins > 0 ? `${hours}h ${remMins}m ago` : `${hours}h ago`
+  }
+  if (days === 1) return 'yesterday'
+  if (days < 7) return `${days}d ago`
+  if (days < 30) return `${Math.floor(days / 7)}w ago`
+  return new Date(iso).toLocaleDateString()
 }
