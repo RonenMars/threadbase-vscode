@@ -274,7 +274,7 @@ vscode-claude-code-manager/
 
 ## Relation to the Electron App
 
-This extension is a migration of [`claude-search`](https://github.com/RonenMars/claude-search), a standalone Electron desktop app. The VS Code extension covers Stages 0–5 of that migration:
+This extension is a migration of [`claude-code-search-history`](https://github.com/RonenMars/claude-code-search-history), a standalone Electron desktop app. The VS Code extension covers Stages 0–5 of that migration:
 
 | Stage | Scope | Status |
 |---|---|---|
