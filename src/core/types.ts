@@ -194,8 +194,6 @@ export interface MessageMetadata {
 
 // ─── Profile Types ───────────────────────────────────────────────────
 
-export type ClaudeProfile = 'work' | 'personal'
-
 export interface Profile {
   id: string        // stable slug or uuid, used as Account value
   label: string     // display name, e.g. "Default", "Work"
@@ -234,7 +232,6 @@ export interface PeriodStat {
 export type DisplayMode = 'list' | 'grouped' | 'tree'
 
 export interface AppSettings {
-  maxChatInstances: number
   displayMode: DisplayMode
 }
 
