@@ -13,5 +13,5 @@
     "declaration": true
   },
   "include": ["src/**/*"],
-  "exclude": ["src/webview-ui/**/*", "node_modules", "out"]
+  "exclude": ["src/webview-ui/**/*", "src/webview-ui-list/**/*", "node_modules", "out"]
 }

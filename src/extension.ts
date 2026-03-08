@@ -1,10 +1,9 @@
 import * as vscode from 'vscode'
 import { basename } from 'path'
 import { HistoryService } from './services/HistoryService'
-import { ConversationTreeProvider, ConversationItem } from './providers/ConversationTreeProvider'
+import { ConversationTreeProvider, ConversationItem, PathSegmentItem } from './providers/ConversationTreeProvider'
 import { ConversationPanel } from './webview/ConversationPanel'
 import { ConversationListPanel } from './webview/ConversationListPanel'
-import { PathSegmentItem } from './providers/ConversationTreeProvider'
 import type { SessionInfo } from './webview/listProtocol'
 
 let historyService: HistoryService | undefined
