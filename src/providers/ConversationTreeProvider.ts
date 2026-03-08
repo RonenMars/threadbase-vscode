@@ -105,7 +105,7 @@ export class PathSegmentItem extends vscode.TreeItem {
     this.description = String(node.totalConversations)
     this.tooltip = node.fullPath
     this.iconPath = new vscode.ThemeIcon('folder')
-    this.contextValue = 'pathSegment'
+    this.contextValue = node.conversations.length > 0 ? 'pathSegmentWithConversations' : 'pathSegment'
   }
 }
 
@@ -145,7 +145,7 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
       return [loading as TreeNode]
     }
 
-    // Children of a path segment — sub-folders first, then direct conversations
+    // Children of a path segment — sub-folders only
     if (element instanceof PathSegmentItem) {
       const childDepth = element.depth + 1
       const results: TreeNode[] = []
@@ -156,25 +156,22 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
         results.push(new PathSegmentItem(child, childDepth))
       }
 
-      const sortedConvs = [...element.node.conversations]
-        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-      for (const meta of sortedConvs) {
-        results.push(new ConversationItem(meta))
-      }
-
       return results
     }
 
     // Root level
     if (!element) {
-      // Search: flat list of matching conversations
+      // Search: build tree from matching conversations and return PathSegmentItems
       if (this.searchQuery) {
         const results = this.service.search(this.searchQuery, 100, this.projectFilter)
         const allMeta = await this.service.getAllMeta()
-        return results
+        const matchingMeta = results
           .map(r => allMeta.find(m => m.id === r.id))
           .filter((m): m is ConversationMeta => m !== undefined)
-          .map(m => new ConversationItem(m))
+        const tree = compactTree(buildFileTree(matchingMeta))
+        return Array.from(tree.children.values())
+          .sort((a, b) => b.totalConversations - a.totalConversations)
+          .map(node => new PathSegmentItem(node, 0))
       }
 
       // Normal: build compacted file-path tree
