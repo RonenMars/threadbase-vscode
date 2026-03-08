@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
-import type { Conversation, ConversationMessage } from './types'
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import type { Conversation, ConversationMessage, ExportFormat } from './types'
 import type { ExtensionMessage } from '../webview/protocol'
 import { postMessage } from './vscodeApi'
 import MessageContent from './components/MessageContent'
@@ -23,6 +23,7 @@ export function App() {
         case 'loadConversation':
           setConversation(message.conversation)
           setCurrentIndex(0)
+          messageRefs.current = []
           break
         case 'highlightQuery':
           setHighlightQuery(message.query)
@@ -34,9 +35,10 @@ export function App() {
     return () => window.removeEventListener('message', handler)
   }, [])
 
-  const nonToolResultMessages = conversation
-    ? conversation.messages.filter(m => !m.isToolResult)
-    : []
+  const nonToolResultMessages = useMemo(
+    () => conversation?.messages.filter(m => !m.isToolResult) ?? [],
+    [conversation]
+  )
 
   const scrollToIndex = useCallback((index: number) => {
     const el = messageRefs.current[index]
@@ -62,7 +64,7 @@ export function App() {
     postMessage({ type: 'copyMessage', content })
   }, [])
 
-  const handleExport = useCallback((format: 'markdown' | 'json' | 'text') => {
+  const handleExport = useCallback((format: ExportFormat) => {
     postMessage({ type: 'exportConversation', format })
   }, [])
 
