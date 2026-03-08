@@ -25,18 +25,31 @@ const webviewOptions = {
   logLevel: 'info',
 }
 
+const webviewListOptions = {
+  entryPoints: ['src/webview-ui-list/main.tsx'],
+  bundle: true,
+  platform: 'browser',
+  target: 'es2020',
+  outfile: 'out/webview-list/main.js',
+  sourcemap: !production,
+  minify: production,
+  logLevel: 'info',
+}
+
 async function build() {
   if (watch) {
-    const [extCtx, webCtx] = await Promise.all([
+    const [extCtx, webCtx, webListCtx] = await Promise.all([
       esbuild.context(extensionOptions),
       esbuild.context(webviewOptions),
+      esbuild.context(webviewListOptions),
     ])
-    await Promise.all([extCtx.watch(), webCtx.watch()])
+    await Promise.all([extCtx.watch(), webCtx.watch(), webListCtx.watch()])
     console.log('Watching...')
   } else {
     await Promise.all([
       esbuild.build(extensionOptions),
       esbuild.build(webviewOptions),
+      esbuild.build(webviewListOptions),
     ])
   }
 }
