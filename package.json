@@ -5,6 +5,9 @@
   "scripts": {
     "test": "npx vitest run"
   },
+  "dependencies": {
+    "flexsearch": "^0.7.43"
+  },
   "devDependencies": {
     "vitest": "^4.0.0",
     "@types/node": "^20.10.0",
