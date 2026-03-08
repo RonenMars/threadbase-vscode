@@ -1,7 +1,11 @@
 import * as vscode from 'vscode'
+import { basename } from 'path'
 import { HistoryService } from './services/HistoryService'
 import { ConversationTreeProvider, ConversationItem } from './providers/ConversationTreeProvider'
 import { ConversationPanel } from './webview/ConversationPanel'
+import { ConversationListPanel } from './webview/ConversationListPanel'
+import { PathSegmentItem } from './providers/ConversationTreeProvider'
+import type { SessionInfo } from './webview/listProtocol'
 
 let historyService: HistoryService | undefined
 
@@ -30,6 +34,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       treeProvider.refresh()
     }
   )
+
+  const sessions = new Map<vscode.Terminal, SessionInfo>()
+
+  async function startSession(folderPath: string): Promise<void> {
+    const name = `Claude — ${basename(folderPath)}`
+    const terminal = vscode.window.createTerminal({ name, cwd: folderPath })
+    terminal.sendText('claude')
+    terminal.show()
+    const terminalId = (await terminal.processId) ?? Date.now()
+    const session: SessionInfo = { terminalId, name, folderPath, startedAt: new Date().toISOString() }
+    sessions.set(terminal, session)
+    for (const panel of ConversationListPanel.panels.values()) {
+      if (panel.folderPath === folderPath) {
+        panel.sendMessage({ type: 'sessionOpened', session })
+      }
+    }
+  }
+
+  function focusSession(terminalId: number): void {
+    for (const [terminal, session] of sessions) {
+      if (session.terminalId === terminalId) {
+        terminal.show()
+        break
+      }
+    }
+  }
 
   // Commands
   context.subscriptions.push(
@@ -67,7 +97,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.window.showErrorMessage('Conversation not found')
         return
       }
-      ConversationPanel.createOrShow(context, conversation)
+      ConversationPanel.openConversation(context, conversation)
     })
   )
 
@@ -82,6 +112,46 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       treeProvider.setProjectFilter(workspacePath)
       treeProvider.refresh()
     })
+  )
+
+  context.subscriptions.push(
+    vscode.window.onDidCloseTerminal(terminal => {
+      const session = sessions.get(terminal)
+      if (!session) return
+      sessions.delete(terminal)
+      for (const panel of ConversationListPanel.panels.values()) {
+        if (panel.folderPath === session.folderPath) {
+          panel.sendMessage({ type: 'sessionClosed', terminalId: session.terminalId })
+        }
+      }
+    }),
+    vscode.window.onDidChangeActiveTerminal(terminal => {
+      if (!terminal) return
+      const session = sessions.get(terminal)
+      if (!session) return
+      for (const panel of ConversationListPanel.panels.values()) {
+        if (panel.folderPath === session.folderPath) {
+          panel.sendMessage({ type: 'sessionFocused', terminalId: session.terminalId })
+        }
+      }
+    }),
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'claudeHistory.openFolder',
+      async (item: PathSegmentItem | string) => {
+        if (!historyService) return
+        const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item
+        await ConversationListPanel.openFolder(
+          context,
+          folderPath,
+          historyService,
+          startSession,
+          focusSession,
+        )
+      },
+    ),
   )
 }
 

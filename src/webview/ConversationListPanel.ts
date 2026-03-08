@@ -3,6 +3,7 @@ import { basename } from 'path'
 import type { HistoryService } from '../services/HistoryService'
 import { ConversationPanel } from './ConversationPanel'
 import type { ListExtensionMessage, ListWebviewMessage } from './listProtocol'
+import { generateNonce } from './utils'
 
 export class ConversationListPanel {
   static readonly panels = new Map<string, ConversationListPanel>()
@@ -125,11 +126,4 @@ export class ConversationListPanel {
     const disposables = this.disposables.splice(0)
     for (const d of disposables) d.dispose()
   }
-}
-
-function generateNonce(): string {
-  let text = ''
-  const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
-  for (let i = 0; i < 32; i++) text += possible.charAt(Math.floor(Math.random() * possible.length))
-  return text
 }

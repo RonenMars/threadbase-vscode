@@ -3,6 +3,7 @@ import { writeFile } from 'fs/promises'
 import type { Conversation } from '../core/types'
 import { buildExportContent } from '../core/export'
 import type { ExtensionMessage, WebviewMessage } from './protocol'
+import { generateNonce } from './utils'
 
 export class ConversationPanel {
   static readonly panels = new Map<string, ConversationPanel>()
@@ -133,13 +134,4 @@ export class ConversationPanel {
     const disposables = this.disposables.splice(0)
     for (const d of disposables) d.dispose()
   }
-}
-
-function generateNonce(): string {
-  let text = ''
-  const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
-  for (let i = 0; i < 32; i++) {
-    text += possible.charAt(Math.floor(Math.random() * possible.length))
-  }
-  return text
 }
