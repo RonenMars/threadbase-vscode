@@ -96,16 +96,19 @@ export class PathSegmentItem extends vscode.TreeItem {
     public readonly node: FileTreeNode,
     public readonly depth: number = 0,
   ) {
-    // Root-level nodes start expanded; deeper nodes start collapsed
-    const state = depth === 0
-      ? vscode.TreeItemCollapsibleState.Expanded
-      : vscode.TreeItemCollapsibleState.Collapsed
+    // Leaf nodes (conversations only, no children) are non-expandable; others expand/collapse by depth
+    const isLeaf = node.conversations.length > 0 && node.children.size === 0
+    const state = isLeaf
+      ? vscode.TreeItemCollapsibleState.None
+      : depth === 0
+        ? vscode.TreeItemCollapsibleState.Expanded
+        : vscode.TreeItemCollapsibleState.Collapsed
     super(node.name, state)
 
     this.description = String(node.totalConversations)
     this.tooltip = node.fullPath
 
-    if (node.conversations.length > 0 && node.children.size === 0) {
+    if (isLeaf) {
       this.iconPath = new vscode.ThemeIcon('comment-discussion', new vscode.ThemeColor('terminal.ansiGreen'))
       this.contextValue = 'pathSegmentLeaf'
     } else {
