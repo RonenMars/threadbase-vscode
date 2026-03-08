@@ -7,35 +7,40 @@ export class ConversationItem extends vscode.TreeItem {
     public readonly meta: ConversationMeta,
     public readonly collapsibleState = vscode.TreeItemCollapsibleState.None,
   ) {
-    super(meta.sessionName || meta.sessionId.slice(0, 8), collapsibleState)
+    const label = meta.preview
+      ? meta.preview.replace(/\s+/g, ' ').trim().slice(0, 50)
+      : meta.sessionId.slice(0, 8)
+    super(label, collapsibleState)
 
-    this.description = `${meta.messageCount} msgs · ${this.formatDate(meta.timestamp)}`
+    this.description = formatTimeAgo(meta.timestamp)
     this.tooltip = meta.preview
     this.contextValue = 'conversation'
-    this.command = {
-      command: 'claudeHistory.openConversation',
-      title: 'Open Conversation',
-      arguments: [meta.id],
-    }
 
+    // No command on the item itself — opening is triggered via the inline action button.
     // Icon: last message sender indicator
     this.iconPath = meta.lastMessageSender === 'assistant'
       ? new vscode.ThemeIcon('comment')
       : new vscode.ThemeIcon('account')
   }
+}
 
-  private formatDate(iso: string): string {
-    const d = new Date(iso)
-    const now = new Date()
-    const diffMs = now.getTime() - d.getTime()
-    const diffDays = Math.floor(diffMs / 86400000)
+function formatTimeAgo(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime()
+  const totalSecs = Math.floor(diffMs / 1000)
+  const mins = Math.floor(totalSecs / 60)
+  const hours = Math.floor(mins / 60)
+  const days = Math.floor(hours / 24)
 
-    if (diffDays === 0) return 'today'
-    if (diffDays === 1) return 'yesterday'
-    if (diffDays < 7) return `${diffDays}d ago`
-    if (diffDays < 30) return `${Math.floor(diffDays / 7)}w ago`
-    return d.toLocaleDateString()
+  if (totalSecs < 60) return `${totalSecs}s ago`
+  if (mins < 60) return `${mins}m ago`
+  if (hours < 24) {
+    const remMins = mins % 60
+    return remMins > 0 ? `${hours}h ${remMins}m ago` : `${hours}h ago`
   }
+  if (days === 1) return 'yesterday'
+  if (days < 7) return `${days}d ago`
+  if (days < 30) return `${Math.floor(days / 7)}w ago`
+  return new Date(iso).toLocaleDateString()
 }
 
 export class ProjectGroupItem extends vscode.TreeItem {

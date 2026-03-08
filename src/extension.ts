@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import { HistoryService } from './services/HistoryService'
-import { ConversationTreeProvider } from './providers/ConversationTreeProvider'
+import { ConversationTreeProvider, ConversationItem } from './providers/ConversationTreeProvider'
 import { ConversationPanel } from './webview/ConversationPanel'
 
 let historyService: HistoryService | undefined
@@ -59,8 +59,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   )
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('claudeHistory.openConversation', async (id: string) => {
+    vscode.commands.registerCommand('claudeHistory.openConversation', async (arg: ConversationItem | string) => {
       if (!historyService) return
+      const id = arg instanceof ConversationItem ? arg.meta.id : arg
       const conversation = await historyService.getConversation(id)
       if (!conversation) {
         vscode.window.showErrorMessage('Conversation not found')
