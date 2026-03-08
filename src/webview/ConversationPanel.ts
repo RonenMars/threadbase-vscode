@@ -5,7 +5,7 @@ import { buildExportContent } from '../core/export'
 import type { ExtensionMessage, WebviewMessage } from './protocol'
 
 export class ConversationPanel {
-  static currentPanel: ConversationPanel | undefined
+  static readonly panels = new Map<string, ConversationPanel>()
   private readonly panel: vscode.WebviewPanel
   private disposables: vscode.Disposable[] = []
   private currentConversation: Conversation | undefined
@@ -13,6 +13,7 @@ export class ConversationPanel {
   private constructor(
     panel: vscode.WebviewPanel,
     private readonly context: vscode.ExtensionContext,
+    private readonly conversationId: string,
   ) {
     this.panel = panel
 
@@ -61,24 +62,20 @@ export class ConversationPanel {
     )
   }
 
-  static async createOrShow(
+  static async openConversation(
     context: vscode.ExtensionContext,
     conversation: Conversation,
   ): Promise<void> {
-    const column = vscode.window.activeTextEditor
-      ? vscode.ViewColumn.Beside
-      : vscode.ViewColumn.One
-
-    if (ConversationPanel.currentPanel) {
-      ConversationPanel.currentPanel.panel.reveal(column)
-      await ConversationPanel.currentPanel.loadConversation(conversation)
+    const existing = ConversationPanel.panels.get(conversation.id)
+    if (existing) {
+      existing.panel.reveal(vscode.ViewColumn.Beside)
       return
     }
 
     const panel = vscode.window.createWebviewPanel(
       'claudeHistoryConversation',
       'Claude Conversation',
-      column,
+      vscode.ViewColumn.Beside,
       {
         enableScripts: true,
         localResourceRoots: [
@@ -88,9 +85,10 @@ export class ConversationPanel {
       },
     )
 
-    ConversationPanel.currentPanel = new ConversationPanel(panel, context)
-    panel.webview.html = ConversationPanel.currentPanel.getHtmlContent(panel.webview)
-    await ConversationPanel.currentPanel.loadConversation(conversation)
+    const cp = new ConversationPanel(panel, context, conversation.id)
+    ConversationPanel.panels.set(conversation.id, cp)
+    panel.webview.html = cp.getHtmlContent(panel.webview)
+    await cp.loadConversation(conversation)
   }
 
   private async loadConversation(conversation: Conversation): Promise<void> {
@@ -130,7 +128,7 @@ export class ConversationPanel {
   }
 
   dispose(): void {
-    ConversationPanel.currentPanel = undefined
+    ConversationPanel.panels.delete(this.conversationId)
     this.panel.dispose()
     const disposables = this.disposables.splice(0)
     for (const d of disposables) d.dispose()
