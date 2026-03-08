@@ -42,8 +42,12 @@ export class ConversationPanel {
               filters: { [message.format]: [exported.extension] },
             })
             if (!uri) break
-            await writeFile(uri.fsPath, exported.content, 'utf-8')
-            vscode.window.showInformationMessage(`Exported to ${uri.fsPath}`)
+            try {
+              await writeFile(uri.fsPath, exported.content, 'utf-8')
+              vscode.window.showInformationMessage(`Exported to ${uri.fsPath}`)
+            } catch (err) {
+              vscode.window.showErrorMessage(`Export failed: ${String(err)}`)
+            }
             break
           }
 
@@ -128,8 +132,8 @@ export class ConversationPanel {
   dispose(): void {
     ConversationPanel.currentPanel = undefined
     this.panel.dispose()
-    for (const d of this.disposables) d.dispose()
-    this.disposables = []
+    const disposables = this.disposables.splice(0)
+    for (const d of disposables) d.dispose()
   }
 }
 
