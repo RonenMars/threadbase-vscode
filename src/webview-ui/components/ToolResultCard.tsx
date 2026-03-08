@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import type { ToolResult } from '../types'
 import EditDiffCard from './tool-cards/EditDiffCard'
-import BashTerminalCard from './tool-cards/BashTerminalCard'
+import { BashTerminalCard } from './tool-cards/BashTerminalCard'
 import ReadFileCard from './tool-cards/ReadFileCard'
 import WriteFileCard from './tool-cards/WriteFileCard'
 import GlobResultCard from './tool-cards/GlobResultCard'
