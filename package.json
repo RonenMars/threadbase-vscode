@@ -43,6 +43,11 @@
         "command": "claudeHistory.openConversation",
         "title": "Claude History: Open Conversation",
         "icon": "$(arrow-right)"
+      },
+      {
+        "command": "claudeHistory.openFolder",
+        "title": "Claude History: Open Folder",
+        "icon": "$(arrow-right)"
       }
     ],
     "configuration": {
@@ -58,8 +63,8 @@
     "menus": {
       "view/item/context": [
         {
-          "command": "claudeHistory.openConversation",
-          "when": "view == claudeHistoryView && viewItem == conversation",
+          "command": "claudeHistory.openFolder",
+          "when": "view == claudeHistoryView && viewItem == pathSegmentWithConversations",
           "group": "inline"
         }
       ]
