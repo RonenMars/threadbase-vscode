@@ -58,6 +58,10 @@ export function applySorting(items: ConversationMeta[], sortBy: SortOption): Con
         return a.messageCount - b.messageCount
       case 'alphabetical':
         return a.projectName.localeCompare(b.projectName)
+      default: {
+        const _exhaustive: never = sortBy
+        return 0
+      }
     }
   })
 }
