@@ -24,6 +24,7 @@ export class SearchIndexer {
       document: {
         id: 'id',
         index: ['content', 'projectName', 'sessionId', 'sessionName'],
+        // @ts-expect-error -- FlexSearch type definitions are incomplete; store accepts string[] at runtime
         store: ['id', 'projectName', 'projectPath', 'sessionId', 'sessionName', 'timestamp', 'messageCount', 'lastMessageSender', 'account']
       },
       tokenize: 'forward',
@@ -74,7 +75,7 @@ export class SearchIndexer {
       if (!fieldResult.result) continue
 
       for (const item of fieldResult.result) {
-        const id = typeof item === 'object' ? item.id : item
+        const id = typeof item === 'object' ? (item as { id: string }).id : (item as string)
         if (seen.has(String(id))) continue
         seen.add(String(id))
 
