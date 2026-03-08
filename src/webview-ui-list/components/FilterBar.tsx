@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import type { SortOption, DateRangeOption } from '../types'
 
 interface Props {
@@ -7,7 +8,7 @@ interface Props {
   onDateRangeChange: (v: DateRangeOption) => void
 }
 
-const sel: React.CSSProperties = {
+const sel: CSSProperties = {
   backgroundColor: 'var(--vscode-dropdown-background)',
   color: 'var(--vscode-dropdown-foreground)',
   border: '1px solid var(--vscode-dropdown-border)',
