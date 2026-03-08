@@ -56,6 +56,17 @@ export class ConversationPanel {
           case 'openExternal':
             vscode.env.openExternal(vscode.Uri.parse(message.url))
             break
+
+          case 'continueChat': {
+            const terminalName = this.currentConversation?.sessionName || message.sessionId.slice(0, 8)
+            const terminal = vscode.window.createTerminal({
+              name: `Claude: ${terminalName}`,
+              cwd: message.projectPath,
+            })
+            terminal.sendText(`claude --dangerously-skip-permissions --resume ${message.sessionId}`)
+            terminal.show()
+            break
+          }
         }
       },
       null,

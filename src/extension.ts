@@ -21,7 +21,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   })
   context.subscriptions.push(treeView)
 
-  // Initialize index in background
+  // Initialize index in background — tree refreshes after each project directory is scanned
   vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Window,
@@ -29,8 +29,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       cancellable: false,
     },
     async () => {
-      await historyService!.initialize()
-      treeProvider.refresh()
+      await historyService!.initialize(() => treeProvider.refresh())
     }
   )
 
@@ -80,8 +79,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Window, title: 'Claude History: Refreshing...' },
         async () => {
-          await historyService!.rebuild()
-          treeProvider.refresh()
+          await historyService!.rebuild(() => treeProvider.refresh())
         }
       )
     })
@@ -139,6 +137,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.commands.registerCommand(
       'claudeHistory.openFolder',
+      async (item: PathSegmentItem | string) => {
+        if (!historyService) return
+        const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item
+        await ConversationListPanel.openFolder(
+          context,
+          folderPath,
+          historyService,
+          startSession,
+          focusSession,
+        )
+      },
+    ),
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'claudeHistory.openLeafFolder',
       async (item: PathSegmentItem | string) => {
         if (!historyService) return
         const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item

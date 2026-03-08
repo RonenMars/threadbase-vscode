@@ -104,8 +104,14 @@ export class PathSegmentItem extends vscode.TreeItem {
 
     this.description = String(node.totalConversations)
     this.tooltip = node.fullPath
-    this.iconPath = new vscode.ThemeIcon('folder')
-    this.contextValue = node.conversations.length > 0 ? 'pathSegmentWithConversations' : 'pathSegment'
+
+    if (node.conversations.length > 0 && node.children.size === 0) {
+      this.iconPath = new vscode.ThemeIcon('comment-discussion', new vscode.ThemeColor('terminal.ansiGreen'))
+      this.contextValue = 'pathSegmentLeaf'
+    } else {
+      this.iconPath = new vscode.ThemeIcon('folder')
+      this.contextValue = node.conversations.length > 0 ? 'pathSegmentWithConversations' : 'pathSegment'
+    }
   }
 }
 

@@ -42,12 +42,26 @@
       {
         "command": "claudeHistory.openConversation",
         "title": "Claude History: Open Conversation",
-        "icon": "$(arrow-right)"
+        "icon": {
+          "light": "icons/comment-green-light.svg",
+          "dark": "icons/comment-green-dark.svg"
+        }
       },
       {
         "command": "claudeHistory.openFolder",
         "title": "Claude History: Open Folder",
-        "icon": "$(arrow-right)"
+        "icon": {
+          "light": "icons/comment-pastel-light.svg",
+          "dark": "icons/comment-pastel-dark.svg"
+        }
+      },
+      {
+        "command": "claudeHistory.openLeafFolder",
+        "title": "Claude History: Open Leaf Folder",
+        "icon": {
+          "light": "icons/comment-green-light.svg",
+          "dark": "icons/comment-green-dark.svg"
+        }
       }
     ],
     "configuration": {
@@ -65,6 +79,11 @@
         {
           "command": "claudeHistory.openFolder",
           "when": "view == claudeHistoryView && viewItem == pathSegmentWithConversations",
+          "group": "inline"
+        },
+        {
+          "command": "claudeHistory.openLeafFolder",
+          "when": "view == claudeHistoryView && viewItem == pathSegmentLeaf",
           "group": "inline"
         }
       ]

@@ -138,6 +138,16 @@ export function App() {
     postMessage({ type: 'exportConversation', format })
   }, [])
 
+  const handleContinueChat = useCallback(() => {
+    if (!conversation) return
+    postMessage({
+      type: 'continueChat',
+      projectPath: conversation.projectPath,
+      sessionId: conversation.sessionId,
+      account: conversation.account,
+    })
+  }, [conversation])
+
   if (!conversation) {
     return (
       <div style={s.root}>
@@ -167,6 +177,16 @@ export function App() {
           <button style={s.exportBtn} onClick={() => handleExport('markdown')}>MD</button>
           <button style={s.exportBtn} onClick={() => handleExport('json')}>JSON</button>
           <button style={s.exportBtn} onClick={() => handleExport('text')}>TXT</button>
+          <button
+            style={{ ...s.exportBtn, background: 'var(--vscode-button-background)', color: 'var(--vscode-button-foreground)', display: 'flex', alignItems: 'center', gap: 4 }}
+            onClick={handleContinueChat}
+            title="Continue this conversation in Claude"
+          >
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" style={{ flexShrink: 0 }}>
+              <path d="M14 1H2C1.45 1 1 1.45 1 2v8c0 .55.45 1 1 1h2v3l3-3h7c.55 0 1-.45 1-1V2c0-.55-.45-1-1-1z"/>
+            </svg>
+            Resume chat
+          </button>
         </div>
       </div>
 

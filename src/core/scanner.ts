@@ -1,158 +1,200 @@
-import { readdir, stat } from 'fs/promises'
-import { join } from 'path'
-import { homedir } from 'os'
-import { createReadStream } from 'fs'
-import { createInterface } from 'readline'
-import type { Account, ConversationMeta, Conversation, ConversationMessage, MessageMetadata, ToolResult, ToolUseBlock, StructuredPatchHunk, Profile } from './types'
+import { readdir, stat } from "fs/promises";
+import { join } from "path";
+import { homedir } from "os";
+import { createReadStream } from "fs";
+import { createInterface } from "readline";
+import type {
+  Account,
+  ConversationMeta,
+  Conversation,
+  ConversationMessage,
+  MessageMetadata,
+  ToolResult,
+  ToolUseBlock,
+  StructuredPatchHunk,
+  Profile,
+} from "./types";
 
 export class ConversationScanner {
-  private configDirs: Array<{ projectsDir: string; account: Account }>
-  private metadataCache: Map<string, ConversationMeta> = new Map()
-  private conversationLRU: Map<string, Conversation> = new Map()
-  private readonly LRU_MAX = 5
-  private projects: Set<string> = new Set()
-  private onProgress?: (scanned: number, total: number) => void
+  private configDirs: Array<{ projectsDir: string; account: Account }>;
+  private metadataCache: Map<string, ConversationMeta> = new Map();
+  private conversationLRU: Map<string, Conversation> = new Map();
+  private readonly LRU_MAX = 5;
+  private projects: Set<string> = new Set();
+  private onProgress?: (scanned: number, total: number) => void;
 
   constructor(profiles: Profile[]) {
-    const home = homedir()
+    const home = homedir();
     this.configDirs = profiles
       .filter((p) => p.enabled)
       .map((p) => ({
-        projectsDir: join(p.configDir.replace(/^~/, home), 'projects'),
-        account: p.id
-      }))
+        projectsDir: join(p.configDir.replace(/^~/, home), "projects"),
+        account: p.id,
+      }));
   }
 
   setProgressCallback(cb: (scanned: number, total: number) => void): void {
-    this.onProgress = cb
+    this.onProgress = cb;
   }
 
   private addToLRU(id: string, conversation: Conversation): void {
-    this.conversationLRU.delete(id)
-    this.conversationLRU.set(id, conversation)
+    this.conversationLRU.delete(id);
+    this.conversationLRU.set(id, conversation);
     if (this.conversationLRU.size > this.LRU_MAX) {
-      const oldest = this.conversationLRU.keys().next().value
-      if (oldest) this.conversationLRU.delete(oldest)
+      const oldest = this.conversationLRU.keys().next().value;
+      if (oldest) this.conversationLRU.delete(oldest);
     }
   }
 
-  async scanAllMeta(): Promise<ConversationMeta[]> {
-    const metas: ConversationMeta[] = []
-    this.metadataCache.clear()
-    this.conversationLRU.clear()
-    this.projects.clear()
+  async scanAllMeta(
+    onBatch?: (metas: ConversationMeta[]) => void,
+  ): Promise<ConversationMeta[]> {
+    const metas: ConversationMeta[] = [];
+    this.metadataCache.clear();
+    this.conversationLRU.clear();
+    this.projects.clear();
 
-    const fileTasks: { filePath: string; fallbackName: string; account: Account }[] = []
+    const BATCH_SIZE = 30;
+    let scanned = 0;
 
     for (const { projectsDir, account } of this.configDirs) {
       try {
-        const projectDirs = await readdir(projectsDir)
+        const projectDirs = await readdir(projectsDir);
 
         for (const projectDir of projectDirs) {
-          if (projectDir.startsWith('.')) continue
-          const projectPath = join(projectsDir, projectDir)
-          const stats = await stat(projectPath)
-          if (!stats.isDirectory()) continue
+          if (projectDir.startsWith(".")) continue;
+          const projectPath = join(projectsDir, projectDir);
+          const stats = await stat(projectPath);
+          if (!stats.isDirectory()) continue;
 
-          const fallbackName = this.decodeProjectName(projectDir)
-          const jsonlFiles = await this.findJsonlFiles(projectPath)
+          const fallbackName = this.decodeProjectName(projectDir);
+          const jsonlFiles = await this.findJsonlFiles(projectPath);
 
+          const fileTasks: {
+            filePath: string;
+            fallbackName: string;
+            account: Account;
+          }[] = [];
           for (const filePath of jsonlFiles) {
-            const fileStats = await stat(filePath)
-            if (fileStats.size === 0) continue
-            fileTasks.push({ filePath, fallbackName, account })
+            const fileStats = await stat(filePath);
+            if (fileStats.size === 0) continue;
+            fileTasks.push({ filePath, fallbackName, account });
+          }
+
+          const dirMetas: ConversationMeta[] = [];
+
+          for (let i = 0; i < fileTasks.length; i += BATCH_SIZE) {
+            const batch = fileTasks.slice(i, i + BATCH_SIZE);
+            const results = await Promise.all(
+              batch.map(({ filePath, fallbackName, account }) =>
+                this.parseConversationMeta(
+                  filePath,
+                  fallbackName,
+                  account,
+                ).catch((err) => {
+                  console.error(`Error parsing ${filePath}:`, err);
+                  return null;
+                }),
+              ),
+            );
+
+            for (const meta of results) {
+              if (meta && meta.messageCount > 0) {
+                this.projects.add(meta.projectPath);
+                metas.push(meta);
+                dirMetas.push(meta);
+                this.metadataCache.set(meta.id, meta);
+              }
+            }
+
+            scanned += batch.length;
+            this.onProgress?.(scanned, scanned);
+          }
+
+          if (dirMetas.length > 0) {
+            onBatch?.(dirMetas);
           }
         }
       } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-          console.error(`Error scanning ${projectsDir}:`, err)
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+          console.error(`Error scanning ${projectsDir}:`, err);
         }
       }
     }
 
-    const BATCH_SIZE = 10
-    let scanned = 0
-    const total = fileTasks.length
+    metas.sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+    );
 
-    for (let i = 0; i < fileTasks.length; i += BATCH_SIZE) {
-      const batch = fileTasks.slice(i, i + BATCH_SIZE)
-      const results = await Promise.all(
-        batch.map(({ filePath, fallbackName, account }) =>
-          this.parseConversationMeta(filePath, fallbackName, account).catch((err) => {
-            console.error(`Error parsing ${filePath}:`, err)
-            return null
-          })
-        )
-      )
-
-      for (const meta of results) {
-        if (meta && meta.messageCount > 0) {
-          this.projects.add(meta.projectPath)
-          metas.push(meta)
-          this.metadataCache.set(meta.id, meta)
-        }
-      }
-
-      scanned += batch.length
-      this.onProgress?.(scanned, total)
-    }
-
-    metas.sort((a, b) =>
-      new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-    )
-
-    return metas
+    return metas;
   }
 
-  private async parseConversationMeta(filePath: string, fallbackProjectName: string, account: Account): Promise<ConversationMeta | null> {
-    let sessionId = ''
-    let sessionName = ''
-    let latestTimestamp = ''
-    let cwd = ''
-    let messageCount = 0
-    let lastMessageSender: 'user' | 'assistant' = 'user'
-    const previewParts: string[] = []
-    const snippetParts: string[] = []
-    let snippetLength = 0
-    const SNIPPET_MAX = 5000
-    const PREVIEW_MAX = 200
+  private async parseConversationMeta(
+    filePath: string,
+    fallbackProjectName: string,
+    account: Account,
+  ): Promise<ConversationMeta | null> {
+    let sessionId = "";
+    let sessionName = "";
+    let latestTimestamp = "";
+    let cwd = "";
+    let messageCount = 0;
+    let lastMessageSender: "user" | "assistant" = "user";
+    const previewParts: string[] = [];
+    const snippetParts: string[] = [];
+    let snippetLength = 0;
+    const SNIPPET_MAX = 5000;
+    const PREVIEW_MAX = 200;
 
-    const fileStream = createReadStream(filePath)
-    const rl = createInterface({ input: fileStream, crlfDelay: Infinity })
+    const fileStream = createReadStream(filePath);
+    const rl = createInterface({ input: fileStream, crlfDelay: Infinity });
 
     for await (const line of rl) {
-      if (!line.trim()) continue
+      if (!line.trim()) continue;
 
       try {
-        const entry = JSON.parse(line)
+        const entry = JSON.parse(line);
 
-        if (entry.cwd && !cwd) cwd = entry.cwd
-        if (entry.sessionId && !sessionId) sessionId = entry.sessionId
-        if (entry.slug && !sessionName) sessionName = entry.slug
-        if (entry.timestamp && (!latestTimestamp || entry.timestamp > latestTimestamp)) {
-          latestTimestamp = entry.timestamp
+        if (entry.cwd && !cwd) cwd = entry.cwd;
+        if (entry.sessionId && !sessionId) sessionId = entry.sessionId;
+        if (entry.slug && !sessionName) sessionName = entry.slug;
+        if (
+          entry.timestamp &&
+          (!latestTimestamp || entry.timestamp > latestTimestamp)
+        ) {
+          latestTimestamp = entry.timestamp;
         }
 
-        if ((entry.type === 'user' || entry.type === 'assistant') && !entry.isMeta) {
-          const content = this.extractContent(entry.message?.content)
+        if (
+          (entry.type === "user" || entry.type === "assistant") &&
+          !entry.isMeta
+        ) {
+          const content = this.extractContent(entry.message?.content);
           if (content) {
-            messageCount++
-            if (entry.type === 'user' || entry.type === 'assistant') {
-              lastMessageSender = entry.type
+            messageCount++;
+            if (entry.type === "user" || entry.type === "assistant") {
+              lastMessageSender = entry.type;
             }
-            if (previewParts.join(' ').length < PREVIEW_MAX) {
-              previewParts.push(content)
+            if (previewParts.join(" ").length < PREVIEW_MAX) {
+              previewParts.push(content);
             }
             if (snippetLength < SNIPPET_MAX) {
-              const remaining = SNIPPET_MAX - snippetLength
-              const chunk = content.length > remaining ? content.slice(0, remaining) : content
-              snippetParts.push(chunk)
-              snippetLength += chunk.length
+              const remaining = SNIPPET_MAX - snippetLength;
+              const chunk =
+                content.length > remaining
+                  ? content.slice(0, remaining)
+                  : content;
+              snippetParts.push(chunk);
+              snippetLength += chunk.length;
             }
-          } else if (entry.toolUseResult || this.isOnlyToolResult(entry.message?.content)) {
-            messageCount++
-            if (entry.type === 'user' || entry.type === 'assistant') {
-              lastMessageSender = entry.type
+          } else if (
+            entry.toolUseResult ||
+            this.isOnlyToolResult(entry.message?.content)
+          ) {
+            messageCount++;
+            if (entry.type === "user" || entry.type === "assistant") {
+              lastMessageSender = entry.type;
             }
           }
         }
@@ -161,153 +203,173 @@ export class ConversationScanner {
       }
     }
 
-    if (messageCount === 0) return null
+    if (messageCount === 0) return null;
 
-    const projectPath = cwd || fallbackProjectName
-    const preview = previewParts.join(' ').slice(0, PREVIEW_MAX)
+    const projectPath = cwd || fallbackProjectName;
+    const preview = previewParts.join(" ").slice(0, PREVIEW_MAX);
 
     return {
       id: filePath,
       filePath,
       projectPath,
       projectName: this.getShortProjectName(projectPath),
-      sessionId: sessionId || filePath.split('/').pop()?.replace('.jsonl', '') || '',
-      sessionName: sessionName || '',
+      sessionId:
+        sessionId || filePath.split("/").pop()?.replace(".jsonl", "") || "",
+      sessionName: sessionName || "",
       timestamp: latestTimestamp || new Date().toISOString(),
       messageCount,
       preview,
-      contentSnippet: snippetParts.join(' '),
+      contentSnippet: snippetParts.join(" "),
       lastMessageSender,
       account,
-    }
+    };
   }
 
   private async findJsonlFiles(dir: string): Promise<string[]> {
-    const results: string[] = []
+    const results: string[] = [];
 
-    const entries = await readdir(dir)
+    const entries = await readdir(dir);
     for (const entry of entries) {
-      if (entry.startsWith('.') || entry === 'memory') continue
+      if (entry.startsWith(".") || entry === "memory") continue;
 
-      const fullPath = join(dir, entry)
-      const stats = await stat(fullPath)
+      const fullPath = join(dir, entry);
+      const stats = await stat(fullPath);
 
-      if (stats.isFile() && entry.endsWith('.jsonl')) {
-        results.push(fullPath)
+      if (stats.isFile() && entry.endsWith(".jsonl")) {
+        results.push(fullPath);
       } else if (stats.isDirectory()) {
         // Recurse into session UUID dirs (skip subagents, tool-results)
-        if (entry !== 'subagents' && entry !== 'tool-results') {
-          const nested = await this.findJsonlFiles(fullPath)
-          results.push(...nested)
+        if (entry !== "subagents" && entry !== "tool-results") {
+          const nested = await this.findJsonlFiles(fullPath);
+          results.push(...nested);
         }
       }
     }
 
-    return results
+    return results;
   }
 
   private decodeProjectName(encoded: string): string {
     // Convert -Users-ronenmars-Desktop-dev-ak-chatbot to /Users/ronenmars/Desktop/dev/ak/chatbot
-    return encoded.replace(/^-/, '/').replace(/-/g, '/')
+    return encoded.replace(/^-/, "/").replace(/-/g, "/");
   }
 
-  private async parseConversation(filePath: string, fallbackProjectName: string, account: Account): Promise<Conversation | null> {
-    const messages: ConversationMessage[] = []
-    let sessionId = ''
-    let sessionName = ''
-    let latestTimestamp = ''
-    let cwd = ''
-    const textParts: string[] = []
+  private async parseConversation(
+    filePath: string,
+    fallbackProjectName: string,
+    account: Account,
+  ): Promise<Conversation | null> {
+    const messages: ConversationMessage[] = [];
+    let sessionId = "";
+    let sessionName = "";
+    let latestTimestamp = "";
+    let cwd = "";
+    const textParts: string[] = [];
 
     // Track pending tool_use blocks from assistant messages to match with results
-    const pendingToolUses = new Map<string, ToolUseBlock>()
+    const pendingToolUses = new Map<string, ToolUseBlock>();
 
-    const fileStream = createReadStream(filePath)
+    const fileStream = createReadStream(filePath);
     const rl = createInterface({
       input: fileStream,
-      crlfDelay: Infinity
-    })
+      crlfDelay: Infinity,
+    });
 
-    let lineNumber = 0
+    let lineNumber = 0;
     for await (const line of rl) {
-      lineNumber++
-      if (!line.trim()) continue
+      lineNumber++;
+      if (!line.trim()) continue;
 
       try {
-        const entry = JSON.parse(line)
+        const entry = JSON.parse(line);
 
         if (entry.cwd && !cwd) {
-          cwd = entry.cwd
+          cwd = entry.cwd;
         }
 
         if (entry.sessionId && !sessionId) {
-          sessionId = entry.sessionId
+          sessionId = entry.sessionId;
         }
 
         if (entry.slug && !sessionName) {
-          sessionName = entry.slug
+          sessionName = entry.slug;
         }
 
         if (entry.timestamp) {
           if (!latestTimestamp || entry.timestamp > latestTimestamp) {
-            latestTimestamp = entry.timestamp
+            latestTimestamp = entry.timestamp;
           }
         }
 
-        if (entry.type === 'user' || entry.type === 'assistant') {
-          if (entry.isMeta) continue
+        if (entry.type === "user" || entry.type === "assistant") {
+          if (entry.isMeta) continue;
 
           // Extract tool_use blocks from assistant messages
-          const toolUseBlocks = this.extractToolUseBlocks(entry.message?.content)
+          const toolUseBlocks = this.extractToolUseBlocks(
+            entry.message?.content,
+          );
           for (const block of toolUseBlocks) {
-            pendingToolUses.set(block.id, block)
+            pendingToolUses.set(block.id, block);
           }
 
           // Check if this user message is purely a tool result
-          const hasToolUseResult = entry.type === 'user' && entry.toolUseResult
-          const isToolResultMessage = hasToolUseResult && this.isOnlyToolResult(entry.message?.content)
+          const hasToolUseResult = entry.type === "user" && entry.toolUseResult;
+          const isToolResultMessage =
+            hasToolUseResult && this.isOnlyToolResult(entry.message?.content);
 
           // Classify the tool result if present
-          let toolResults: ToolResult[] | undefined
+          let toolResults: ToolResult[] | undefined;
           if (hasToolUseResult) {
-            const classified = this.classifyToolResult(entry.toolUseResult, entry.message?.content, pendingToolUses)
+            const classified = this.classifyToolResult(
+              entry.toolUseResult,
+              entry.message?.content,
+              pendingToolUses,
+            );
             if (classified) {
-              toolResults = [classified]
+              toolResults = [classified];
             }
           }
 
-          const content = this.extractContent(entry.message?.content)
+          const content = this.extractContent(entry.message?.content);
           if (content || isToolResultMessage) {
-            const metadata: MessageMetadata = {}
+            const metadata: MessageMetadata = {};
 
-            if (entry.message?.model) metadata.model = entry.message.model
-            if (entry.message?.stop_reason !== undefined) metadata.stopReason = entry.message.stop_reason
-            if (entry.gitBranch) metadata.gitBranch = entry.gitBranch
-            if (entry.version) metadata.version = entry.version
+            if (entry.message?.model) metadata.model = entry.message.model;
+            if (entry.message?.stop_reason !== undefined)
+              metadata.stopReason = entry.message.stop_reason;
+            if (entry.gitBranch) metadata.gitBranch = entry.gitBranch;
+            if (entry.version) metadata.version = entry.version;
 
-            const usage = entry.message?.usage
+            const usage = entry.message?.usage;
             if (usage) {
-              if (usage.input_tokens) metadata.inputTokens = usage.input_tokens
-              if (usage.output_tokens) metadata.outputTokens = usage.output_tokens
-              if (usage.cache_read_input_tokens) metadata.cacheReadTokens = usage.cache_read_input_tokens
-              if (usage.cache_creation_input_tokens) metadata.cacheCreationTokens = usage.cache_creation_input_tokens
+              if (usage.input_tokens) metadata.inputTokens = usage.input_tokens;
+              if (usage.output_tokens)
+                metadata.outputTokens = usage.output_tokens;
+              if (usage.cache_read_input_tokens)
+                metadata.cacheReadTokens = usage.cache_read_input_tokens;
+              if (usage.cache_creation_input_tokens)
+                metadata.cacheCreationTokens =
+                  usage.cache_creation_input_tokens;
             }
 
-            const toolUseNames = this.extractToolUseNames(entry.message?.content)
-            if (toolUseNames.length > 0) metadata.toolUses = toolUseNames
-            if (toolUseBlocks.length > 0) metadata.toolUseBlocks = toolUseBlocks
-            if (toolResults) metadata.toolResults = toolResults
+            const toolUseNames = this.extractToolUseNames(
+              entry.message?.content,
+            );
+            if (toolUseNames.length > 0) metadata.toolUses = toolUseNames;
+            if (toolUseBlocks.length > 0)
+              metadata.toolUseBlocks = toolUseBlocks;
+            if (toolResults) metadata.toolResults = toolResults;
 
             messages.push({
               type: entry.type,
-              content: content || '',
-              timestamp: entry.timestamp || '',
+              content: content || "",
+              timestamp: entry.timestamp || "",
               uuid: entry.uuid || undefined,
               metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
               lineNumber,
-              isToolResult: isToolResultMessage || undefined
-            })
-            if (content) textParts.push(content)
+              isToolResult: isToolResultMessage || undefined,
+            });
+            if (content) textParts.push(content);
           }
         }
       } catch {
@@ -315,67 +377,68 @@ export class ConversationScanner {
       }
     }
 
-    if (messages.length === 0) return null
+    if (messages.length === 0) return null;
 
-    const id = filePath // Use file path as unique ID
-    const projectPath = cwd || fallbackProjectName
+    const id = filePath; // Use file path as unique ID
+    const projectPath = cwd || fallbackProjectName;
 
     return {
       id,
       filePath,
       projectPath,
       projectName: this.getShortProjectName(projectPath),
-      sessionId: sessionId || filePath.split('/').pop()?.replace('.jsonl', '') || '',
-      sessionName: sessionName || '',
+      sessionId:
+        sessionId || filePath.split("/").pop()?.replace(".jsonl", "") || "",
+      sessionName: sessionName || "",
       messages,
-      fullText: textParts.join(' '),
+      fullText: textParts.join(" "),
       timestamp: latestTimestamp || new Date().toISOString(),
       messageCount: messages.length,
       account,
-    }
+    };
   }
 
   private extractContent(content: unknown): string {
-    if (!content) return ''
+    if (!content) return "";
 
-    if (typeof content === 'string') {
-      return this.cleanContent(content)
+    if (typeof content === "string") {
+      return this.cleanContent(content);
     }
 
     if (Array.isArray(content)) {
       return content
         .map((item) => {
-          if (typeof item === 'string') return item
-          if (item?.type === 'text' && item?.text) return item.text
-          if (item?.type === 'tool_result' && item?.content) {
-            return typeof item.content === 'string' ? item.content : ''
+          if (typeof item === "string") return item;
+          if (item?.type === "text" && item?.text) return item.text;
+          if (item?.type === "tool_result" && item?.content) {
+            return typeof item.content === "string" ? item.content : "";
           }
-          return ''
+          return "";
         })
         .filter(Boolean)
         .map(this.cleanContent)
-        .join(' ')
+        .join(" ");
     }
 
-    return ''
+    return "";
   }
 
   private extractToolUseNames(content: unknown): string[] {
-    if (!Array.isArray(content)) return []
+    if (!Array.isArray(content)) return [];
     return content
-      .filter((item) => item?.type === 'tool_use' && item?.name)
-      .map((item) => item.name as string)
+      .filter((item) => item?.type === "tool_use" && item?.name)
+      .map((item) => item.name as string);
   }
 
   private extractToolUseBlocks(content: unknown): ToolUseBlock[] {
-    if (!Array.isArray(content)) return []
+    if (!Array.isArray(content)) return [];
     return content
-      .filter((item) => item?.type === 'tool_use' && item?.name && item?.id)
+      .filter((item) => item?.type === "tool_use" && item?.name && item?.id)
       .map((item) => ({
         id: item.id as string,
         name: item.name as string,
-        input: (item.input as Record<string, unknown>) || {}
-      }))
+        input: (item.input as Record<string, unknown>) || {},
+      }));
   }
 
   /**
@@ -383,10 +446,11 @@ export class ConversationScanner {
    * (no human text).
    */
   private isOnlyToolResult(content: unknown): boolean {
-    if (!Array.isArray(content)) return false
-    return content.length > 0 && content.every(
-      (item) => item?.type === 'tool_result'
-    )
+    if (!Array.isArray(content)) return false;
+    return (
+      content.length > 0 &&
+      content.every((item) => item?.type === "tool_result")
+    );
   }
 
   /**
@@ -396,226 +460,245 @@ export class ConversationScanner {
   private classifyToolResult(
     raw: Record<string, unknown>,
     messageContent: unknown,
-    _pendingToolUses: Map<string, ToolUseBlock>
+    _pendingToolUses: Map<string, ToolUseBlock>,
   ): ToolResult | null {
-    if (!raw || typeof raw !== 'object') return null
+    if (!raw || typeof raw !== "object") return null;
 
     // Edit: has structuredPatch + oldString + filePath
     if (raw.structuredPatch && raw.oldString !== undefined && raw.filePath) {
       return {
-        type: 'edit',
+        type: "edit",
         filePath: raw.filePath as string,
         oldString: raw.oldString as string,
         newString: raw.newString as string,
         structuredPatch: raw.structuredPatch as StructuredPatchHunk[],
         userModified: (raw.userModified as boolean) || false,
-        replaceAll: (raw.replaceAll as boolean) || false
-      }
+        replaceAll: (raw.replaceAll as boolean) || false,
+      };
     }
 
     // Write: type === 'create' + filePath
-    if (raw.type === 'create' && raw.filePath) {
+    if (raw.type === "create" && raw.filePath) {
       return {
-        type: 'write',
-        filePath: raw.filePath as string
-      }
+        type: "write",
+        filePath: raw.filePath as string,
+      };
     }
 
     // Read: type === 'text' + file.filePath
-    if (raw.type === 'text' && raw.file && typeof raw.file === 'object') {
-      const file = raw.file as Record<string, unknown>
+    if (raw.type === "text" && raw.file && typeof raw.file === "object") {
+      const file = raw.file as Record<string, unknown>;
       if (file.filePath) {
         return {
-          type: 'read',
-          filePath: file.filePath as string
-        }
+          type: "read",
+          filePath: file.filePath as string,
+        };
       }
     }
 
     // Bash: has stdout field
-    if ('stdout' in raw && 'stderr' in raw) {
+    if ("stdout" in raw && "stderr" in raw) {
       return {
-        type: 'bash',
+        type: "bash",
         stdout: raw.stdout as string,
         stderr: raw.stderr as string,
-        interrupted: (raw.interrupted as boolean) || false
-      }
+        interrupted: (raw.interrupted as boolean) || false,
+      };
     }
 
     // Grep: has mode + content + filenames + numLines
-    if ('mode' in raw && 'numLines' in raw && 'filenames' in raw) {
+    if ("mode" in raw && "numLines" in raw && "filenames" in raw) {
       return {
-        type: 'grep',
+        type: "grep",
         mode: raw.mode as string,
         filenames: raw.filenames as string[],
         content: raw.content as string,
         numFiles: (raw.numFiles as number) || 0,
-        numLines: (raw.numLines as number) || 0
-      }
+        numLines: (raw.numLines as number) || 0,
+      };
     }
 
     // Glob: has filenames + numFiles (but no mode/numLines)
-    if ('filenames' in raw && 'numFiles' in raw && !('mode' in raw)) {
+    if ("filenames" in raw && "numFiles" in raw && !("mode" in raw)) {
       return {
-        type: 'glob',
+        type: "glob",
         filenames: raw.filenames as string[],
         numFiles: (raw.numFiles as number) || 0,
-        truncated: (raw.truncated as boolean) || false
-      }
+        truncated: (raw.truncated as boolean) || false,
+      };
     }
 
     // Task agent: has status + prompt + agentId
-    if ('status' in raw && 'prompt' in raw && 'agentId' in raw) {
+    if ("status" in raw && "prompt" in raw && "agentId" in raw) {
       return {
-        type: 'taskAgent',
+        type: "taskAgent",
         status: raw.status as string,
         prompt: raw.prompt as string,
-        agentId: raw.agentId as string
-      }
+        agentId: raw.agentId as string,
+      };
     }
 
     // TaskCreate: has task object with id + subject
-    if ('task' in raw && typeof raw.task === 'object' && raw.task !== null) {
-      const task = raw.task as Record<string, unknown>
+    if ("task" in raw && typeof raw.task === "object" && raw.task !== null) {
+      const task = raw.task as Record<string, unknown>;
       if (task.id && task.subject) {
         return {
-          type: 'taskCreate',
+          type: "taskCreate",
           taskId: task.id as string,
-          subject: task.subject as string
-        }
+          subject: task.subject as string,
+        };
       }
     }
 
     // TaskUpdate: has success + taskId + updatedFields
-    if ('taskId' in raw && 'updatedFields' in raw) {
+    if ("taskId" in raw && "updatedFields" in raw) {
       return {
-        type: 'taskUpdate',
+        type: "taskUpdate",
         taskId: raw.taskId as string,
         updatedFields: raw.updatedFields as string[],
-        statusChange: raw.statusChange as { from: string; to: string } | undefined
-      }
+        statusChange: raw.statusChange as
+          | { from: string; to: string }
+          | undefined,
+      };
     }
 
     // Generic message (e.g., EnterPlanMode)
-    if ('message' in raw && Object.keys(raw).length === 1) {
+    if ("message" in raw && Object.keys(raw).length === 1) {
       // Determine tool name from the content's tool_use_id
-      let toolName = 'unknown'
+      let toolName = "unknown";
       if (Array.isArray(messageContent)) {
-        const toolResultItem = messageContent.find((i: Record<string, unknown>) => i?.type === 'tool_result')
+        const toolResultItem = messageContent.find(
+          (i: Record<string, unknown>) => i?.type === "tool_result",
+        );
         if (toolResultItem?.tool_use_id) {
-          const pending = _pendingToolUses.get(toolResultItem.tool_use_id as string)
-          if (pending) toolName = pending.name
+          const pending = _pendingToolUses.get(
+            toolResultItem.tool_use_id as string,
+          );
+          if (pending) toolName = pending.name;
         }
       }
       return {
-        type: 'generic',
+        type: "generic",
         toolName,
-        data: raw
-      }
+        data: raw,
+      };
     }
 
     // Fallback: Generic with best-effort tool name
-    let toolName = 'unknown'
+    let toolName = "unknown";
     if (Array.isArray(messageContent)) {
-      const toolResultItem = messageContent.find((i: Record<string, unknown>) => i?.type === 'tool_result')
+      const toolResultItem = messageContent.find(
+        (i: Record<string, unknown>) => i?.type === "tool_result",
+      );
       if (toolResultItem?.tool_use_id) {
-        const pending = _pendingToolUses.get(toolResultItem.tool_use_id as string)
-        if (pending) toolName = pending.name
+        const pending = _pendingToolUses.get(
+          toolResultItem.tool_use_id as string,
+        );
+        if (pending) toolName = pending.name;
       }
     }
     return {
-      type: 'generic',
+      type: "generic",
       toolName,
-      data: raw
-    }
+      data: raw,
+    };
   }
 
   // System tags injected by Claude Code hooks, IDE integrations, and the runtime.
   // Single regex with backreference ensures matched open/close pairs in one pass.
   private static SYSTEM_TAG_RE = new RegExp(
-    '<(' +
-    [
-      'system-reminder',
-      'command-name',
-      'command-message',
-      'command-args',
-      'ide_selection',
-      'ide_opened_file',
-      'local-command-stdout',
-      'local-command-caveat',
-      'retrieval_status',
-      'task_id',
-      'task_type',
-      'task-id',
-      'task-notification',
-      'fast_mode_info',
-      'persisted-output',
-      'tool_use_error',
-      'user-prompt-submit-hook',
-      'thinking',
-      'ask_user'
-    ].join('|') +
-    ')>[\\s\\S]*?<\\/\\1>',
-    'g'
-  )
+    "<(" +
+      [
+        "system-reminder",
+        "command-name",
+        "command-message",
+        "command-args",
+        "ide_selection",
+        "ide_opened_file",
+        "local-command-stdout",
+        "local-command-caveat",
+        "retrieval_status",
+        "task_id",
+        "task_type",
+        "task-id",
+        "task-notification",
+        "fast_mode_info",
+        "persisted-output",
+        "tool_use_error",
+        "user-prompt-submit-hook",
+        "thinking",
+        "ask_user",
+      ].join("|") +
+      ")>[\\s\\S]*?<\\/\\1>",
+    "g",
+  );
 
   private cleanContent(text: string): string {
-    return text
-      .replace(ConversationScanner.SYSTEM_TAG_RE, '')
-      // Collapse horizontal whitespace (spaces, tabs) while preserving newlines
-      .replace(/[^\S\n]+/g, ' ')
-      // Limit consecutive blank lines to at most one
-      .replace(/\n{3,}/g, '\n\n')
-      .trim()
+    return (
+      text
+        .replace(ConversationScanner.SYSTEM_TAG_RE, "")
+        // Collapse horizontal whitespace (spaces, tabs) while preserving newlines
+        .replace(/[^\S\n]+/g, " ")
+        // Limit consecutive blank lines to at most one
+        .replace(/\n{3,}/g, "\n\n")
+        .trim()
+    );
   }
 
   private getShortProjectName(fullPath: string): string {
     // Get the last 2-3 meaningful path segments
-    const parts = fullPath.split('/').filter(Boolean)
-    const lastParts = parts.slice(-3)
-    return lastParts.join('/')
+    const parts = fullPath.split("/").filter(Boolean);
+    const lastParts = parts.slice(-3);
+    return lastParts.join("/");
   }
 
   async getConversation(id: string): Promise<Conversation | null> {
-    const cached = this.conversationLRU.get(id)
+    const cached = this.conversationLRU.get(id);
     if (cached) {
-      this.addToLRU(id, cached)
-      return cached
+      this.addToLRU(id, cached);
+      return cached;
     }
 
-    const meta = this.metadataCache.get(id)
-    if (!meta) return null
+    const meta = this.metadataCache.get(id);
+    if (!meta) return null;
 
     try {
-      const conversation = await this.parseConversation(meta.filePath, meta.projectName, meta.account)
+      const conversation = await this.parseConversation(
+        meta.filePath,
+        meta.projectName,
+        meta.account,
+      );
       if (conversation) {
-        this.addToLRU(id, conversation)
+        this.addToLRU(id, conversation);
       }
-      return conversation
+      return conversation;
     } catch (err) {
-      console.error(`Error re-parsing conversation ${id}:`, err)
-      return null
+      console.error(`Error re-parsing conversation ${id}:`, err);
+      return null;
     }
   }
 
   getLatestForProject(projectPath: string): ConversationMeta | null {
-    let latest: ConversationMeta | null = null
+    let latest: ConversationMeta | null = null;
     for (const meta of this.metadataCache.values()) {
-      if (meta.projectPath === projectPath || meta.projectPath === projectPath + '/') {
+      if (
+        meta.projectPath === projectPath ||
+        meta.projectPath === projectPath + "/"
+      ) {
         if (!latest || meta.timestamp > latest.timestamp) {
-          latest = meta
+          latest = meta;
         }
       }
     }
-    return latest
+    return latest;
   }
 
   getProjects(): string[] {
     // Normalize paths (strip trailing slashes) and deduplicate
-    const normalized = new Set<string>()
+    const normalized = new Set<string>();
     for (const p of this.projects) {
-      normalized.add(p.replace(/\/+$/, ''))
+      normalized.add(p.replace(/\/+$/, ""));
     }
-    return Array.from(normalized).sort()
+    return Array.from(normalized).sort();
   }
 }

@@ -56,6 +56,24 @@ export class SearchIndexer {
     }
   }
 
+  addDocument(meta: ConversationMeta): void {
+    const doc: IndexedDocument = {
+      id: meta.id,
+      projectName: meta.projectName,
+      projectPath: meta.projectPath,
+      sessionId: meta.sessionId,
+      sessionName: meta.sessionName,
+      content: meta.contentSnippet,
+      timestamp: meta.timestamp,
+      messageCount: meta.messageCount,
+      preview: meta.preview,
+      lastMessageSender: meta.lastMessageSender,
+      account: meta.account,
+    }
+    this.documents.set(meta.id, doc)
+    this.index.add(doc)
+  }
+
   search(query: string, limit: number = 50, projectFilter?: string): SearchResult[] {
     if (!query.trim()) {
       // Return most recent conversations if no query
