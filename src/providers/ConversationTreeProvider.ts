@@ -125,8 +125,8 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
         return Array.from(groups.entries())
           .sort(([, a], [, b]) => {
-            const latestA = Math.max(...a.map(m => new Date(m.timestamp).getTime()))
-            const latestB = Math.max(...b.map(m => new Date(m.timestamp).getTime()))
+            const latestA = a.reduce((max, m) => Math.max(max, new Date(m.timestamp).getTime()), 0)
+            const latestB = b.reduce((max, m) => Math.max(max, new Date(m.timestamp).getTime()), 0)
             return latestB - latestA
           })
           .map(([path, metas]) =>
