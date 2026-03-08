@@ -7,26 +7,40 @@ interface ToolInvocationBadgeProps {
 
 export default memo(function ToolInvocationBadge({ blocks }: ToolInvocationBadgeProps) {
   return (
-    <div className="flex flex-wrap gap-1 mt-1.5">
+    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 3 }}>
       {blocks.map((block) => (
         <span
           key={block.id}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-neutral-800/80 text-neutral-400 border border-neutral-700/60"
           title={JSON.stringify(block.input, null, 2)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 3,
+            padding: '1px 5px',
+            borderRadius: 3,
+            fontSize: 10,
+            fontFamily: 'var(--vscode-editor-font-family)',
+            backgroundColor: 'var(--vscode-textBlockQuote-background)',
+            color: 'var(--vscode-descriptionForeground)',
+            border: '1px solid var(--vscode-widget-border)',
+            maxWidth: 220,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap' as const,
+          }}
         >
-          {getToolIcon(block.name)}
-          <span className="text-neutral-300">{getShortToolName(block.name)}</span>
+          <span>{getToolIcon(block.name)}</span>
+          <span style={{ color: 'var(--vscode-foreground)', fontWeight: 500 }}>{getShortToolName(block.name)}</span>
           {getKeyParam(block) && (
-            <span className="text-neutral-500 truncate max-w-[200px]">{getKeyParam(block)}</span>
+            <span style={{ opacity: 0.6, overflow: 'hidden', textOverflow: 'ellipsis' }}>{getKeyParam(block)}</span>
           )}
         </span>
       ))}
-    </div>
+    </span>
   )
 })
 
 function getShortToolName(name: string): string {
-  // MCP tools have long names like mcp__plugin_serena_serena__find_symbol
   if (name.startsWith('mcp__')) {
     const parts = name.split('__')
     return parts[parts.length - 1] || name
@@ -42,25 +56,14 @@ function getKeyParam(block: ToolUseBlock): string {
     const fp = input.file_path as string | undefined
     if (fp) return basename(fp)
   }
-
   if (name === 'Bash') {
     const cmd = input.command as string | undefined
-    if (cmd) return cmd.length > 40 ? cmd.slice(0, 40) + '...' : cmd
+    if (cmd) return cmd.length > 40 ? cmd.slice(0, 40) + '…' : cmd
   }
+  if (name === 'Glob') return (input.pattern as string) || ''
+  if (name === 'Grep') return (input.pattern as string) || ''
+  if (name === 'Task') return (input.description as string) || ''
 
-  if (name === 'Glob') {
-    return (input.pattern as string) || ''
-  }
-
-  if (name === 'Grep') {
-    return (input.pattern as string) || ''
-  }
-
-  if (name === 'Task') {
-    return (input.description as string) || ''
-  }
-
-  // For MCP tools, try common parameter names
   if (input.relative_path) return basename(input.relative_path as string)
   if (input.name_path_pattern) return input.name_path_pattern as string
   if (input.file_path) return basename(input.file_path as string)

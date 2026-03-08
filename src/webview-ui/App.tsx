@@ -7,6 +7,87 @@ import ToolResultCard from './components/ToolResultCard'
 import ToolInvocationBadge from './components/ToolInvocationBadge'
 import MessageNavigation from './components/MessageNavigation'
 
+const s = {
+  root: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    height: '100vh',
+    fontFamily: 'var(--vscode-font-family)',
+    fontSize: 'var(--vscode-font-size)',
+    color: 'var(--vscode-foreground)',
+    backgroundColor: 'var(--vscode-editor-background)',
+    overflow: 'hidden',
+  },
+  header: {
+    padding: '10px 16px 8px',
+    borderBottom: '1px solid var(--vscode-widget-border)',
+    flexShrink: 0,
+  },
+  headerTop: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  title: {
+    fontWeight: 600,
+    fontSize: 14,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap' as const,
+    flex: 1,
+  },
+  subtitle: {
+    fontSize: 11,
+    color: 'var(--vscode-descriptionForeground)',
+    marginTop: 2,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap' as const,
+  },
+  headerMeta: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+    flexWrap: 'wrap' as const,
+  },
+  badge: {
+    fontSize: 11,
+    color: 'var(--vscode-descriptionForeground)',
+    backgroundColor: 'var(--vscode-badge-background)',
+    color2: 'var(--vscode-badge-foreground)',
+    padding: '1px 6px',
+    borderRadius: 10,
+  },
+  exportBtn: {
+    fontSize: 11,
+    padding: '2px 8px',
+    background: 'var(--vscode-button-secondaryBackground)',
+    color: 'var(--vscode-button-secondaryForeground)',
+    border: '1px solid var(--vscode-button-border, transparent)',
+    borderRadius: 3,
+    cursor: 'pointer',
+  },
+  navBar: {
+    flexShrink: 0,
+    borderBottom: '1px solid var(--vscode-widget-border)',
+  },
+  messages: {
+    flex: 1,
+    overflowY: 'auto' as const,
+    padding: '8px 0',
+  },
+  emptyState: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '100%',
+    color: 'var(--vscode-descriptionForeground)',
+    fontSize: 13,
+  },
+}
+
 export function App() {
   const [conversation, setConversation] = useState<Conversation | null>(null)
   const [highlightQuery, setHighlightQuery] = useState('')
@@ -14,7 +95,6 @@ export function App() {
   const messageRefs = useRef<(HTMLDivElement | null)[]>([])
 
   useEffect(() => {
-    // Tell extension host we're ready to receive data
     postMessage({ type: 'ready' })
 
     const handler = (event: MessageEvent) => {
@@ -42,23 +122,13 @@ export function App() {
 
   const scrollToIndex = useCallback((index: number) => {
     const el = messageRefs.current[index]
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [])
 
   const handleNavigate = useCallback((index: number) => {
     setCurrentIndex(index)
     scrollToIndex(index)
   }, [scrollToIndex])
-
-  const handleJumpToFirst = useCallback(() => {
-    handleNavigate(0)
-  }, [handleNavigate])
-
-  const handleJumpToLast = useCallback(() => {
-    handleNavigate(nonToolResultMessages.length - 1)
-  }, [handleNavigate, nonToolResultMessages.length])
 
   const handleCopy = useCallback((content: string) => {
     postMessage({ type: 'copyMessage', content })
@@ -70,40 +140,51 @@ export function App() {
 
   if (!conversation) {
     return (
-      <div className="empty-state">
-        <p>Select a conversation from the sidebar</p>
+      <div style={s.root}>
+        <div style={s.emptyState}>Select a conversation from the sidebar</div>
       </div>
     )
   }
 
+  const title = conversation.sessionName
+    ? conversation.sessionName.replace(/\s+/g, ' ').trim().slice(0, 60)
+    : conversation.sessionId.slice(0, 8)
+
   return (
-    <div className="conversation-view">
-      <div className="conversation-header">
-        <div className="conversation-title">
-          <h2>{conversation.sessionName || conversation.sessionId.slice(0, 8)}</h2>
-          <span className="conversation-subtitle">{conversation.projectName}</span>
-        </div>
-        <div className="conversation-actions">
-          <span className="message-count">{conversation.messageCount} messages</span>
-          <div className="export-buttons">
-            <button onClick={() => handleExport('markdown')}>Export MD</button>
-            <button onClick={() => handleExport('json')}>Export JSON</button>
-            <button onClick={() => handleExport('text')}>Export TXT</button>
+    <div style={s.root}>
+      {/* Header */}
+      <div style={s.header}>
+        <div style={s.headerTop}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={s.title} title={conversation.sessionName}>{title}</div>
+            <div style={s.subtitle}>{conversation.projectName}</div>
           </div>
+        </div>
+        <div style={s.headerMeta}>
+          <span style={{ ...s.badge, color: 'var(--vscode-badge-foreground)', backgroundColor: 'var(--vscode-badge-background)' }}>
+            {conversation.messageCount} messages
+          </span>
+          <button style={s.exportBtn} onClick={() => handleExport('markdown')}>MD</button>
+          <button style={s.exportBtn} onClick={() => handleExport('json')}>JSON</button>
+          <button style={s.exportBtn} onClick={() => handleExport('text')}>TXT</button>
         </div>
       </div>
 
+      {/* Navigation */}
       {nonToolResultMessages.length > 0 && (
-        <MessageNavigation
-          currentIndex={currentIndex}
-          totalMessages={nonToolResultMessages.length}
-          onNavigate={handleNavigate}
-          onJumpToFirst={handleJumpToFirst}
-          onJumpToLast={handleJumpToLast}
-        />
+        <div style={s.navBar}>
+          <MessageNavigation
+            currentIndex={currentIndex}
+            totalMessages={nonToolResultMessages.length}
+            onNavigate={handleNavigate}
+            onJumpToFirst={() => handleNavigate(0)}
+            onJumpToLast={() => handleNavigate(nonToolResultMessages.length - 1)}
+          />
+        </div>
       )}
 
-      <div className="messages-container">
+      {/* Messages */}
+      <div style={s.messages}>
         {nonToolResultMessages.map((message, index) => (
           <MessageItem
             key={message.uuid ?? `${message.type}-${index}`}
@@ -126,52 +207,102 @@ interface MessageItemProps {
 
 const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
   function MessageItem({ message, highlightQuery, onCopy }, ref) {
+    const [hovered, setHovered] = useState(false)
+    const isUser = message.type === 'user'
+
+    const containerStyle: React.CSSProperties = {
+      padding: '10px 16px',
+      borderBottom: '1px solid var(--vscode-widget-border)',
+      backgroundColor: isUser
+        ? 'var(--vscode-list-hoverBackground)'
+        : 'transparent',
+      position: 'relative',
+    }
+
+    const roleBadgeStyle: React.CSSProperties = {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: 4,
+      fontSize: 11,
+      fontWeight: 600,
+      textTransform: 'uppercase' as const,
+      letterSpacing: '0.04em',
+      color: isUser
+        ? 'var(--vscode-terminal-ansiBlue)'
+        : 'var(--vscode-terminal-ansiGreen)',
+      marginBottom: 5,
+    }
+
+    const metaStyle: React.CSSProperties = {
+      display: 'flex',
+      flexWrap: 'wrap' as const,
+      gap: 8,
+      marginTop: 6,
+      fontSize: 10,
+      color: 'var(--vscode-descriptionForeground)',
+      opacity: 0.7,
+    }
+
+    const copyBtnStyle: React.CSSProperties = {
+      position: 'absolute' as const,
+      top: 8,
+      right: 12,
+      fontSize: 11,
+      padding: '2px 7px',
+      background: 'var(--vscode-button-secondaryBackground)',
+      color: 'var(--vscode-button-secondaryForeground)',
+      border: '1px solid var(--vscode-button-border, transparent)',
+      borderRadius: 3,
+      cursor: 'pointer',
+      opacity: hovered ? 1 : 0,
+      transition: 'opacity 0.15s',
+    }
+
     return (
       <div
         ref={ref}
-        className={`message message-${message.type}${message.isToolResult ? ' tool-result' : ''}`}
+        style={containerStyle}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
       >
-        <div className="message-header">
-          <span className="message-role">{message.type}</span>
-          {message.metadata?.toolUseBlocks && message.metadata.toolUseBlocks.length > 0 && (
-            <div className="tool-badges">
+        {/* Role label row */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={roleBadgeStyle}>
+            <span>{isUser ? '▶ User' : '◆ Assistant'}</span>
+            {message.metadata?.toolUseBlocks && message.metadata.toolUseBlocks.length > 0 && (
               <ToolInvocationBadge blocks={message.metadata.toolUseBlocks} />
-            </div>
-          )}
-          {message.content && (
-            <button
-              className="copy-btn"
-              onClick={() => onCopy(message.content)}
-              title="Copy message"
-            >
-              Copy
-            </button>
-          )}
+            )}
+          </div>
         </div>
 
-        {message.content && !message.isToolResult && (
-          <MessageContent
-            content={message.content}
-            query={highlightQuery}
-          />
+        {/* Copy button */}
+        {message.content && (
+          <button style={copyBtnStyle} onClick={() => onCopy(message.content)} title="Copy message">
+            Copy
+          </button>
         )}
 
+        {/* Content */}
+        {message.content && !message.isToolResult && (
+          <MessageContent content={message.content} query={highlightQuery} />
+        )}
+
+        {/* Tool results */}
         {message.metadata?.toolResults && message.metadata.toolResults.length > 0 && (
           <ToolResultCard results={message.metadata.toolResults} />
         )}
 
+        {/* Metadata footer */}
         {message.metadata && (message.metadata.model || message.metadata.inputTokens) && (
-          <div className="message-metadata">
+          <div style={metaStyle}>
             {message.metadata.model && (
-              <span className="meta-model">{message.metadata.model}</span>
+              <span>{message.metadata.model}</span>
             )}
             {message.metadata.inputTokens !== undefined && (
-              <span className="meta-tokens">
-                ↑{message.metadata.inputTokens} ↓{message.metadata.outputTokens ?? 0}
-              </span>
+              <span>↑{message.metadata.inputTokens} ↓{message.metadata.outputTokens ?? 0} tokens</span>
             )}
             {message.metadata.gitBranch && (
-              <span className="meta-branch">⎇ {message.metadata.gitBranch}</span>
+              <span>⎇ {message.metadata.gitBranch}</span>
             )}
           </div>
         )}
