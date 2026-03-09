@@ -4,9 +4,15 @@
   "description": "Search and browse Claude Code conversation history",
   "version": "0.1.0",
   "publisher": "claude-history",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
-  "activationEvents": ["onStartupFinished"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "viewsContainers": {
@@ -43,24 +49,24 @@
         "command": "claudeHistory.openConversation",
         "title": "Claude History: Open Conversation",
         "icon": {
-          "light": "icons/comment-green-light.svg",
-          "dark": "icons/comment-green-dark.svg"
+          "light": "icons/comment-discussion-green-light.svg",
+          "dark": "icons/comment-discussion-green-dark.svg"
         }
       },
       {
         "command": "claudeHistory.openFolder",
         "title": "Claude History: Open Folder",
         "icon": {
-          "light": "icons/comment-pastel-light.svg",
-          "dark": "icons/comment-pastel-dark.svg"
+          "light": "icons/comment-discussion-green-light.svg",
+          "dark": "icons/comment-discussion-green-dark.svg"
         }
       },
       {
         "command": "claudeHistory.openLeafFolder",
         "title": "Claude History: Open Leaf Folder",
         "icon": {
-          "light": "icons/comment-green-light.svg",
-          "dark": "icons/comment-green-dark.svg"
+          "light": "icons/comment-discussion-green-light.svg",
+          "dark": "icons/comment-discussion-green-dark.svg"
         }
       }
     ],
@@ -79,11 +85,6 @@
         {
           "command": "claudeHistory.openFolder",
           "when": "view == claudeHistoryView && viewItem == pathSegmentWithConversations",
-          "group": "inline"
-        },
-        {
-          "command": "claudeHistory.openLeafFolder",
-          "when": "view == claudeHistoryView && viewItem == pathSegmentLeaf",
           "group": "inline"
         }
       ]
