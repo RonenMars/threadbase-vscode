@@ -1,5 +1,7 @@
 import * as vscode from 'vscode'
-import { writeFile } from 'fs/promises'
+import { writeFile, readFile, stat } from 'fs/promises'
+import { existsSync } from 'fs'
+import { dirname, join } from 'path'
 import type { Conversation } from '../core/types'
 import { buildExportContent } from '../core/export'
 import type { ExtensionMessage, WebviewMessage } from './protocol'
@@ -56,6 +58,32 @@ export class ConversationPanel {
           case 'openExternal':
             vscode.env.openExternal(vscode.Uri.parse(message.url))
             break
+
+          case 'continueChat': {
+            const terminalName = this.currentConversation?.sessionName || message.sessionId.slice(0, 8)
+            let cwd = message.projectPath
+            if (!existsSync(cwd)) {
+              const picked = await vscode.window.showOpenDialog({
+                canSelectFiles: false,
+                canSelectFolders: true,
+                canSelectMany: false,
+                title: `Project folder not found: ${cwd}`,
+                openLabel: 'Resume here',
+              })
+              if (!picked || picked.length === 0) break
+              cwd = picked[0].fsPath
+            }
+            if (this.currentConversation) {
+              await this.ensureSessionIndexed(this.currentConversation)
+            }
+            const terminal = vscode.window.createTerminal({
+              name: `Claude: ${terminalName}`,
+              cwd,
+            })
+            terminal.sendText(`claude --dangerously-skip-permissions --resume ${message.sessionId}`)
+            terminal.show()
+            break
+          }
         }
       },
       null,
@@ -99,6 +127,56 @@ export class ConversationPanel {
 
     const message: ExtensionMessage = { type: 'loadConversation', conversation }
     this.panel.webview.postMessage(message)
+  }
+
+  /**
+   * If the session is missing from sessions-index.json, add it.
+   * Claude's --resume flag uses this index for lookup; sessions created before
+   * the index existed won't be found without this repair step.
+   */
+  private async ensureSessionIndexed(conversation: Conversation): Promise<void> {
+    const indexPath = join(dirname(conversation.filePath), 'sessions-index.json')
+    if (!existsSync(indexPath)) return
+
+    let index: { version: number; entries: Array<{ sessionId: string; [key: string]: unknown }> }
+    try {
+      const raw = await readFile(indexPath, 'utf-8')
+      index = JSON.parse(raw)
+    } catch {
+      return
+    }
+
+    if (!Array.isArray(index.entries)) return
+    if (index.entries.some(e => e.sessionId === conversation.sessionId)) return
+
+    // Session exists on disk but is missing from the index — add it
+    const fileStat = await stat(conversation.filePath)
+    const firstUserMsg = conversation.messages.find(m => m.type === 'user')
+    const firstPrompt = (firstUserMsg?.content ?? '').slice(0, 500)
+    const created = conversation.messages[0]?.timestamp ?? conversation.timestamp
+    let gitBranch = ''
+    for (const msg of conversation.messages) {
+      if (msg.metadata?.gitBranch) { gitBranch = msg.metadata.gitBranch; break }
+    }
+
+    index.entries.push({
+      sessionId: conversation.sessionId,
+      fullPath: conversation.filePath,
+      fileMtime: fileStat.mtimeMs,
+      firstPrompt,
+      messageCount: conversation.messageCount,
+      created,
+      modified: fileStat.mtime.toISOString(),
+      gitBranch,
+      projectPath: conversation.projectPath,
+      isSidechain: false,
+    })
+
+    try {
+      await writeFile(indexPath, JSON.stringify(index), 'utf-8')
+    } catch {
+      // Non-fatal: if we can't write the index, the resume will fail with Claude's own error
+    }
   }
 
   private getHtmlContent(webview: vscode.Webview): string {
