@@ -93,6 +93,7 @@ export function App() {
   const [highlightQuery, setHighlightQuery] = useState('')
   const [currentIndex, setCurrentIndex] = useState(0)
   const messageRefs = useRef<(HTMLDivElement | null)[]>([])
+  const bottomRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     postMessage({ type: 'ready' })
@@ -119,6 +120,12 @@ export function App() {
     () => conversation?.messages.filter(m => !m.isToolResult) ?? [],
     [conversation]
   )
+
+  useEffect(() => {
+    if (conversation) {
+      bottomRef.current?.scrollIntoView({ behavior: 'instant' })
+    }
+  }, [conversation])
 
   const scrollToIndex = useCallback((index: number) => {
     const el = messageRefs.current[index]
@@ -194,6 +201,7 @@ export function App() {
             onCopy={handleCopy}
           />
         ))}
+        <div ref={bottomRef} />
       </div>
     </div>
   )
