@@ -1,5 +1,7 @@
 import * as vscode from 'vscode'
 import { writeFile } from 'fs/promises'
+import { existsSync } from 'fs'
+import { homedir } from 'os'
 import type { Conversation } from '../core/types'
 import { buildExportContent } from '../core/export'
 import type { ExtensionMessage, WebviewMessage } from './protocol'
@@ -59,9 +61,21 @@ export class ConversationPanel {
 
           case 'continueChat': {
             const terminalName = this.currentConversation?.sessionName || message.sessionId.slice(0, 8)
+            let cwd = message.projectPath
+            if (!existsSync(cwd)) {
+              const picked = await vscode.window.showOpenDialog({
+                canSelectFiles: false,
+                canSelectFolders: true,
+                canSelectMany: false,
+                title: `Project folder not found: ${cwd}`,
+                openLabel: 'Resume here',
+              })
+              if (!picked || picked.length === 0) break
+              cwd = picked[0].fsPath
+            }
             const terminal = vscode.window.createTerminal({
               name: `Claude: ${terminalName}`,
-              cwd: message.projectPath,
+              cwd,
             })
             terminal.sendText(`claude --dangerously-skip-permissions --resume ${message.sessionId}`)
             terminal.show()
@@ -105,8 +119,12 @@ export class ConversationPanel {
 
   private async loadConversation(conversation: Conversation): Promise<void> {
     this.currentConversation = conversation
-    const title = conversation.sessionName || conversation.sessionId.slice(0, 8)
-    this.panel.title = `Claude: ${title}`
+    const firstUserMessage = conversation.messages.find(m => m.type === 'user')
+    const full = firstUserMessage
+      ? firstUserMessage.content.replace(/\s+/g, ' ').trim()
+      : conversation.sessionId.slice(0, 8)
+    const preview = full.length > 14 ? full.slice(0, 14) + '…' : full
+    this.panel.title = `🤖 ${preview}`
 
     const message: ExtensionMessage = { type: 'loadConversation', conversation }
     this.panel.webview.postMessage(message)
