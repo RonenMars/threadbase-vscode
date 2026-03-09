@@ -54,7 +54,7 @@ export class ConversationScanner {
     this.conversationLRU.clear();
     this.projects.clear();
 
-    const BATCH_SIZE = 30;
+    const BATCH_SIZE = 12;
     let scanned = 0;
 
     for (const { projectsDir, account } of this.configDirs) {
