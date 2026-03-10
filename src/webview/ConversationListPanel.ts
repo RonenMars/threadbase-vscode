@@ -1,6 +1,7 @@
 import * as vscode from 'vscode'
 import { basename } from 'path'
 import type { HistoryService } from '../services/HistoryService'
+import type { SortOption, DateRangeOption } from '../core/types'
 import { ConversationPanel } from './ConversationPanel'
 import type { ListExtensionMessage, ListWebviewMessage } from './listProtocol'
 import { generateNonce } from './utils'
@@ -26,6 +27,8 @@ export class ConversationListPanel {
       async (message: ListWebviewMessage) => {
         switch (message.type) {
           case 'ready': {
+            const prefs = this.context.globalState.get<{ sortBy: SortOption; dateRange: DateRangeOption }>('listPreferences', { sortBy: 'recent', dateRange: 'all' })
+            this.panel.webview.postMessage({ type: 'loadPreferences', sortBy: prefs.sortBy, dateRange: prefs.dateRange })
             const all = await this.service.getAllMeta()
             const conversations = all.filter(m => m.projectPath === this.folderPath)
             const msg: ListExtensionMessage = {
@@ -49,6 +52,10 @@ export class ConversationListPanel {
           case 'startSession':
             this.onStartSession(message.folderPath)
             break
+          case 'setPreferences': {
+            await this.context.globalState.update('listPreferences', { sortBy: message.sortBy, dateRange: message.dateRange })
+            break
+          }
         }
       },
       null,

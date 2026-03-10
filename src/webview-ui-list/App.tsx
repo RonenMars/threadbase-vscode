@@ -42,11 +42,17 @@ export default function App() {
   const [focusedTerminalId, setFocusedTerminalId] = useState<number | null>(null)
   const [sortBy, setSortBy] = useState<SortOption>('recent')
   const [dateRange, setDateRange] = useState<DateRangeOption>('all')
+  const [prefsLoaded, setPrefsLoaded] = useState(false)
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
       const msg = event.data as ListExtensionMessage
       switch (msg.type) {
+        case 'loadPreferences':
+          setSortBy(msg.sortBy)
+          setDateRange(msg.dateRange)
+          setPrefsLoaded(true)
+          break
         case 'loadFolder':
           setFolderPath(msg.folderPath)
           setConversations(msg.conversations)
@@ -69,6 +75,11 @@ export default function App() {
     postMessage({ type: 'ready' })
     return () => window.removeEventListener('message', handler)
   }, [])
+
+  useEffect(() => {
+    if (!prefsLoaded) return
+    postMessage({ type: 'setPreferences', sortBy, dateRange })
+  }, [sortBy, dateRange, prefsLoaded])
 
   const filtered = useMemo(
     () => applyFilters(conversations, { sortBy, dateRange }),
