@@ -27,8 +27,8 @@ export class ConversationListPanel {
       async (message: ListWebviewMessage) => {
         switch (message.type) {
           case 'ready': {
-            const prefs = this.context.globalState.get<{ sortBy: SortOption; dateRange: DateRangeOption }>('listPreferences', { sortBy: 'recent', dateRange: 'all' })
-            this.panel.webview.postMessage({ type: 'loadPreferences', sortBy: prefs.sortBy, dateRange: prefs.dateRange })
+            const prefs = this.context.globalState.get<{ sortBy?: SortOption; dateRange?: DateRangeOption }>('listPreferences', {})
+            this.panel.webview.postMessage({ type: 'loadPreferences', sortBy: prefs.sortBy ?? 'recent', dateRange: prefs.dateRange ?? 'all' })
             const all = await this.service.getAllMeta()
             const conversations = all.filter(m => m.projectPath === this.folderPath)
             const msg: ListExtensionMessage = {
