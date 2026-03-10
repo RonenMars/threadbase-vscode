@@ -8,6 +8,7 @@ import { applyFilters } from '../core/filters'
 import { SessionCard } from './components/SessionCard'
 import { ConversationCard } from './components/ConversationCard'
 import { FilterBar } from './components/FilterBar'
+import ErrorBoundary from './components/ErrorBoundary'
 
 const sectionHeader: CSSProperties = {
   display: 'flex',
@@ -134,32 +135,34 @@ export default function App() {
 
       <FilterBar sortBy={sortBy} dateRange={dateRange} onSortChange={setSortBy} onDateRangeChange={setDateRange} />
 
-      {filtered.length === 0 ? (
-        <div style={{ padding: 16, color: 'var(--vscode-descriptionForeground)', fontSize: 13 }}>
-          No conversations found
-        </div>
-      ) : (
-        <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto' }}>
-          <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
-            {virtualizer.getVirtualItems().map((virtualRow) => (
-              <div
-                key={virtualRow.key}
-                data-index={virtualRow.index}
-                ref={virtualizer.measureElement}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  transform: `translateY(${virtualRow.start}px)`,
-                }}
-              >
-                <ConversationCard meta={filtered[virtualRow.index]} />
-              </div>
-            ))}
+      <ErrorBoundary>
+        {filtered.length === 0 ? (
+          <div style={{ padding: 16, color: 'var(--vscode-descriptionForeground)', fontSize: 13 }}>
+            No conversations found
           </div>
-        </div>
-      )}
+        ) : (
+          <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto' }}>
+            <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
+              {virtualizer.getVirtualItems().map((virtualRow) => (
+                <div
+                  key={virtualRow.key}
+                  data-index={virtualRow.index}
+                  ref={virtualizer.measureElement}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
+                >
+                  <ConversationCard meta={filtered[virtualRow.index]} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </ErrorBoundary>
     </div>
   )
 }

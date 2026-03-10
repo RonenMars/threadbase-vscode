@@ -6,6 +6,7 @@ import MessageContent from './components/MessageContent'
 import ToolResultCard from './components/ToolResultCard'
 import ToolInvocationBadge from './components/ToolInvocationBadge'
 import MessageNavigation from './components/MessageNavigation'
+import ErrorBoundary from './components/ErrorBoundary'
 
 const s = {
   root: {
@@ -191,18 +192,20 @@ export function App() {
       )}
 
       {/* Messages */}
-      <div style={s.messages}>
-        {nonToolResultMessages.map((message, index) => (
-          <MessageItem
-            key={message.uuid ?? `${message.type}-${index}`}
-            ref={(el) => { messageRefs.current[index] = el }}
-            message={message}
-            highlightQuery={highlightQuery}
-            onCopy={handleCopy}
-          />
-        ))}
-        <div ref={bottomRef} />
-      </div>
+      <ErrorBoundary>
+        <div style={s.messages}>
+          {nonToolResultMessages.map((message, index) => (
+            <MessageItem
+              key={message.uuid ?? `${message.type}-${index}`}
+              ref={(el) => { messageRefs.current[index] = el }}
+              message={message}
+              highlightQuery={highlightQuery}
+              onCopy={handleCopy}
+            />
+          ))}
+          <div ref={bottomRef} />
+        </div>
+      </ErrorBoundary>
     </div>
   )
 }
