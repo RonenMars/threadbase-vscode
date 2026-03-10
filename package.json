@@ -4,9 +4,15 @@
   "description": "Search and browse Claude Code conversation history",
   "version": "0.1.0",
   "publisher": "claude-history",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
-  "activationEvents": ["onStartupFinished"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "viewsContainers": {
@@ -78,6 +84,7 @@
     "vscode:prepublish": "node esbuild.js --production"
   },
   "dependencies": {
+    "@tanstack/react-virtual": "^3.13.21",
     "flexsearch": "^0.7.43",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

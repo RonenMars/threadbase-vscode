@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import type { CSSProperties } from 'react'
 import type { ConversationMeta, SortOption, DateRangeOption } from './types'
 import type { SessionInfo, ListExtensionMessage } from './types'
@@ -86,6 +87,15 @@ export default function App() {
     [conversations, sortBy, dateRange],
   )
 
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
+
+  const virtualizer = useVirtualizer({
+    count: filtered.length,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => 80,
+    overscan: 5,
+  })
+
   const folderName = folderPath.split('/').filter(Boolean).pop() ?? folderPath
 
   return (
@@ -124,15 +134,35 @@ export default function App() {
 
       <FilterBar sortBy={sortBy} dateRange={dateRange} onSortChange={setSortBy} onDateRangeChange={setDateRange} />
 
-      <div style={{ flex: 1, overflowY: 'auto' }}>
-        {filtered.length === 0 ? (
-          <div style={{ padding: 16, color: 'var(--vscode-descriptionForeground)', fontSize: 13 }}>
-            No conversations found
+      {filtered.length === 0 ? (
+        <div style={{ padding: 16, color: 'var(--vscode-descriptionForeground)', fontSize: 13 }}>
+          No conversations found
+        </div>
+      ) : (
+        <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto' }}>
+          <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
+            <div
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                transform: `translateY(${virtualizer.getVirtualItems()[0]?.start ?? 0}px)`,
+              }}
+            >
+              {virtualizer.getVirtualItems().map((virtualRow) => (
+                <div
+                  key={virtualRow.key}
+                  data-index={virtualRow.index}
+                  ref={virtualizer.measureElement}
+                >
+                  <ConversationCard meta={filtered[virtualRow.index]} />
+                </div>
+              ))}
+            </div>
           </div>
-        ) : (
-          filtered.map(m => <ConversationCard key={m.id} meta={m} />)
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }
