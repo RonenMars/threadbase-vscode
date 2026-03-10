@@ -141,25 +141,22 @@ export default function App() {
       ) : (
         <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto' }}>
           <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
-            <div
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                width: '100%',
-                transform: `translateY(${virtualizer.getVirtualItems()[0]?.start ?? 0}px)`,
-              }}
-            >
-              {virtualizer.getVirtualItems().map((virtualRow) => (
-                <div
-                  key={virtualRow.key}
-                  data-index={virtualRow.index}
-                  ref={virtualizer.measureElement}
-                >
-                  <ConversationCard meta={filtered[virtualRow.index]} />
-                </div>
-              ))}
-            </div>
+            {virtualizer.getVirtualItems().map((virtualRow) => (
+              <div
+                key={virtualRow.key}
+                data-index={virtualRow.index}
+                ref={virtualizer.measureElement}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  transform: `translateY(${virtualRow.start}px)`,
+                }}
+              >
+                <ConversationCard meta={filtered[virtualRow.index]} />
+              </div>
+            ))}
           </div>
         </div>
       )}
