@@ -109,7 +109,15 @@ export class PathSegmentItem extends vscode.TreeItem {
   }
 }
 
-export type TreeNode = ConversationItem | PathSegmentItem
+export class PlaceholderItem extends vscode.TreeItem {
+  constructor(label: string, icon: string) {
+    super(label, vscode.TreeItemCollapsibleState.None)
+    this.iconPath = new vscode.ThemeIcon(icon)
+    this.contextValue = 'placeholder'
+  }
+}
+
+export type TreeNode = ConversationItem | PathSegmentItem | PlaceholderItem
 
 // ─── Provider ─────────────────────────────────────────────────────────
 
@@ -119,11 +127,16 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
   private searchQuery = ''
   private projectFilter: string | undefined
+  private _loading = false
 
   constructor(private readonly service: HistoryService) {}
 
   refresh(): void {
     this._onDidChangeTreeData.fire()
+  }
+
+  setLoading(loading: boolean): void {
+    this._loading = loading
   }
 
   setSearchQuery(query: string): void {
@@ -139,10 +152,8 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
   }
 
   async getChildren(element?: TreeNode): Promise<TreeNode[]> {
-    if (!this.service.isInitialized()) {
-      const loading = new vscode.TreeItem('Loading...')
-      loading.iconPath = new vscode.ThemeIcon('loading~spin')
-      return [loading as TreeNode]
+    if (!this.service.isInitialized() || this._loading) {
+      return [new PlaceholderItem('Loading conversations...', 'loading~spin')]
     }
 
     // Children of a path segment — sub-folders only
@@ -168,6 +179,9 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
         const matchingMeta = results
           .map(r => allMeta.find(m => m.id === r.id))
           .filter((m): m is ConversationMeta => m !== undefined)
+        if (matchingMeta.length === 0) {
+          return [new PlaceholderItem(`No results for "${this.searchQuery}"`, 'search')]
+        }
         const tree = compactTree(buildFileTree(matchingMeta))
         return Array.from(tree.children.values())
           .sort((a, b) => b.totalConversations - a.totalConversations)
@@ -176,6 +190,9 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
       // Normal: build compacted file-path tree
       const allMeta = await this.service.getAllMeta(this.projectFilter)
+      if (allMeta.length === 0) {
+        return [new PlaceholderItem('No conversations found', 'info')]
+      }
       const tree = compactTree(buildFileTree(allMeta))
 
       return Array.from(tree.children.values())

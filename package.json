@@ -36,7 +36,10 @@
       {
         "command": "claudeHistory.search",
         "title": "Claude History: Search",
-        "icon": "$(search)"
+        "icon": {
+          "light": "media/zoom.svg",
+          "dark": "media/zoom.svg"
+        }
       },
       {
         "command": "claudeHistory.refresh",
@@ -55,6 +58,14 @@
         "command": "claudeHistory.openFolder",
         "title": "Claude History: Open Folder",
         "icon": "$(arrow-right)"
+      },
+      {
+        "command": "claudeHistory.clearSearch",
+        "title": "Claude History: Clear Search",
+        "icon": {
+          "light": "media/zoom-cancel.svg",
+          "dark": "media/zoom-cancel.svg"
+        }
       }
     ],
     "configuration": {
@@ -72,6 +83,11 @@
         {
           "command": "claudeHistory.search",
           "when": "view == claudeHistoryView",
+          "group": "navigation"
+        },
+        {
+          "command": "claudeHistory.clearSearch",
+          "when": "view == claudeHistoryView && claudeHistorySearchActive",
           "group": "navigation"
         }
       ],

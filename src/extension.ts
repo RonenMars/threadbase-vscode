@@ -71,19 +71,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (query === undefined) return
       treeProvider.setSearchQuery(query)
       treeProvider.refresh()
+      vscode.commands.executeCommand('setContext', 'claudeHistorySearchActive', query.length > 0)
+    })
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('claudeHistory.clearSearch', () => {
+      treeProvider.setSearchQuery('')
+      treeProvider.refresh()
+      vscode.commands.executeCommand('setContext', 'claudeHistorySearchActive', false)
     })
   )
 
   context.subscriptions.push(
     vscode.commands.registerCommand('claudeHistory.refresh', async () => {
       if (!historyService) return
+      treeProvider.setLoading(true)
+      treeProvider.refresh()
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Window, title: 'Claude History: Refreshing...' },
         async () => {
           await historyService!.rebuild()
-          treeProvider.refresh()
         }
       )
+      treeProvider.setLoading(false)
+      treeProvider.refresh()
     })
   )
 
