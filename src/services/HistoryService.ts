@@ -1,60 +1,79 @@
-import * as vscode from 'vscode'
-import { ConversationScanner } from '../core/scanner'
-import { SearchIndexer } from '../core/indexer'
-import { ensureProfilesExist, loadProfilesConfig } from '../core/profiles'
-import type { Conversation, ConversationMeta, SearchResult, Profile } from '../core/types'
+import * as vscode from "vscode";
+import { ConversationScanner } from "../core/scanner";
+import { SearchIndexer } from "../core/indexer";
+import { ensureProfilesExist, loadProfilesConfig } from "../core/profiles";
+import type {
+  Conversation,
+  ConversationMeta,
+  SearchResult,
+  Profile,
+} from "../core/types";
 
 export class HistoryService {
-  private scanner: ConversationScanner | undefined
-  private indexer: SearchIndexer | undefined
-  private initialized = false
-  private readonly storageDir: string
+  private scanner: ConversationScanner | undefined;
+  private indexer: SearchIndexer | undefined;
+  private initialized = false;
+  private readonly storageDir: string;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly output: vscode.OutputChannel,
   ) {
-    this.storageDir = context.globalStorageUri.fsPath
+    this.storageDir = context.globalStorageUri.fsPath;
   }
 
-  async initialize(): Promise<void> {
-    const config = await ensureProfilesExist(this.storageDir)
-    const enabledProfiles = config.profiles.filter(p => p.enabled)
-    await this.buildIndex(enabledProfiles)
+  async initialize(onPartialReady?: () => void): Promise<void> {
+    const config = await ensureProfilesExist(this.storageDir);
+    const enabledProfiles = config.profiles.filter((p) => p.enabled);
+    await this.buildIndex(enabledProfiles, onPartialReady);
   }
 
-  async rebuild(): Promise<void> {
-    const config = await loadProfilesConfig(this.storageDir)
-    const enabledProfiles = config.profiles.filter(p => p.enabled)
-    await this.buildIndex(enabledProfiles)
+  async rebuild(onPartialReady?: () => void): Promise<void> {
+    const config = await loadProfilesConfig(this.storageDir);
+    const enabledProfiles = config.profiles.filter((p) => p.enabled);
+    await this.buildIndex(enabledProfiles, onPartialReady);
   }
 
-  private async buildIndex(profiles: Profile[]): Promise<void> {
-    this.output.appendLine(`Scanning with ${profiles.length} profile(s)...`)
+  private async buildIndex(
+    profiles: Profile[],
+    onPartialReady?: () => void,
+  ): Promise<void> {
+    this.output.appendLine(`Scanning with ${profiles.length} profile(s)...`);
+    this.initialized = false;
 
-    this.scanner = new ConversationScanner(profiles)
-    this.indexer = new SearchIndexer()
+    this.scanner = new ConversationScanner(profiles);
+    this.indexer = new SearchIndexer();
 
-    const metas = await this.scanner.scanAllMeta()
-    this.output.appendLine(`Found ${metas.length} conversations`)
+    const metas = await this.scanner.scanAllMeta((batchMetas) => {
+      for (const meta of batchMetas) {
+        this.indexer!.addDocument(meta);
+      }
+      if (!this.initialized) {
+        this.initialized = true;
+      }
+      onPartialReady?.();
+    });
 
-    await this.indexer.buildIndex(metas)
-    this.output.appendLine(`Index built: ${this.indexer.getDocumentCount()} documents`)
+    this.output.appendLine(`Found ${metas.length} conversations`);
+    this.output.appendLine(
+      `Index built: ${this.indexer.getDocumentCount()} documents`,
+    );
 
-    this.initialized = true
+    this.initialized = true;
+    onPartialReady?.();
   }
 
   search(query: string, limit = 10000, projectFilter?: string): SearchResult[] {
-    if (!this.indexer) return []
-    return this.indexer.search(query, limit, projectFilter)
+    if (!this.indexer) return [];
+    return this.indexer.search(query, limit, projectFilter);
   }
 
   async getAllMeta(projectFilter?: string): Promise<ConversationMeta[]> {
-    if (!this.indexer) return []
+    if (!this.indexer) return [];
     // Use search with empty query to get all indexed docs (with optional project filter)
-    const results = this.search('', 10000, projectFilter)
+    const results = this.search("", 10000, projectFilter);
     // Map SearchResult back to ConversationMeta shape for tree provider
-    return results.map(r => ({
+    return results.map((r) => ({
       id: r.id,
       filePath: r.id,
       projectPath: r.projectPath,
@@ -67,20 +86,20 @@ export class HistoryService {
       contentSnippet: r.preview,
       lastMessageSender: r.lastMessageSender,
       account: r.account,
-    }))
+    }));
   }
 
   async getConversation(id: string): Promise<Conversation | null> {
-    if (!this.scanner) return null
-    return this.scanner.getConversation(id)
+    if (!this.scanner) return null;
+    return this.scanner.getConversation(id);
   }
 
   getProjects(): string[] {
-    if (!this.scanner) return []
-    return this.scanner.getProjects()
+    if (!this.scanner) return [];
+    return this.scanner.getProjects();
   }
 
   isInitialized(): boolean {
-    return this.initialized
+    return this.initialized;
   }
 }

@@ -92,20 +92,44 @@ export class ConversationItem extends vscode.TreeItem {
 }
 
 export class PathSegmentItem extends vscode.TreeItem {
+  static extensionUri: vscode.Uri | undefined
+
   constructor(
     public readonly node: FileTreeNode,
     public readonly depth: number = 0,
   ) {
-    // Root-level nodes start expanded; deeper nodes start collapsed
-    const state = depth === 0
-      ? vscode.TreeItemCollapsibleState.Expanded
-      : vscode.TreeItemCollapsibleState.Collapsed
+    // Leaf nodes (conversations only, no children) are non-expandable; others expand/collapse by depth
+    const isLeaf = node.conversations.length > 0 && node.children.size === 0
+    const state = isLeaf
+      ? vscode.TreeItemCollapsibleState.None
+      : depth === 0
+        ? vscode.TreeItemCollapsibleState.Expanded
+        : vscode.TreeItemCollapsibleState.Collapsed
     super(node.name, state)
 
-    this.description = String(node.totalConversations)
+    this.description = `[${node.totalConversations}]`
     this.tooltip = node.fullPath
-    this.iconPath = new vscode.ThemeIcon('folder')
-    this.contextValue = node.conversations.length > 0 ? 'pathSegmentWithConversations' : 'pathSegment'
+
+    if (isLeaf) {
+      this.iconPath = PathSegmentItem.extensionUri
+        ? {
+            light: vscode.Uri.joinPath(PathSegmentItem.extensionUri, 'icons', 'comment-discussion-green-light.svg'),
+            dark: vscode.Uri.joinPath(PathSegmentItem.extensionUri, 'icons', 'comment-discussion-green-dark.svg'),
+          }
+        : new vscode.ThemeIcon('comment-discussion', new vscode.ThemeColor('terminal.ansiGreen'))
+      this.contextValue = 'pathSegmentLeaf'
+      this.command = {
+        command: 'claudeHistory.openLeafFolder',
+        title: 'Open Folder History',
+        arguments: [this],
+      }
+    } else if (node.conversations.length > 0) {
+      this.iconPath = new vscode.ThemeIcon('folder')
+      this.contextValue = 'pathSegmentWithConversations'
+    } else {
+      this.iconPath = new vscode.ThemeIcon('folder')
+      this.contextValue = 'pathSegment'
+    }
   }
 }
 

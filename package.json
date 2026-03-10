@@ -52,12 +52,26 @@
       {
         "command": "claudeHistory.openConversation",
         "title": "Claude History: Open Conversation",
-        "icon": "$(arrow-right)"
+        "icon": {
+          "light": "icons/comment-discussion-green-light.svg",
+          "dark": "icons/comment-discussion-green-dark.svg"
+        }
       },
       {
         "command": "claudeHistory.openFolder",
         "title": "Claude History: Open Folder",
-        "icon": "$(arrow-right)"
+        "icon": {
+          "light": "icons/comment-discussion-green-light.svg",
+          "dark": "icons/comment-discussion-green-dark.svg"
+        }
+      },
+      {
+        "command": "claudeHistory.openLeafFolder",
+        "title": "Claude History: Open Leaf Folder",
+        "icon": {
+          "light": "icons/comment-discussion-green-light.svg",
+          "dark": "icons/comment-discussion-green-dark.svg"
+        }
       },
       {
         "command": "claudeHistory.clearSearch",

@@ -11,3 +11,4 @@ export type WebviewMessage =
   | { type: 'copyMessage'; content: string }
   | { type: 'exportConversation'; format: ExportFormat }
   | { type: 'openExternal'; url: string }
+  | { type: 'continueChat'; projectPath: string; sessionId: string; account?: string }
