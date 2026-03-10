@@ -35,7 +35,8 @@
     "commands": [
       {
         "command": "claudeHistory.search",
-        "title": "Claude History: Search"
+        "title": "Claude History: Search",
+        "icon": "$(search)"
       },
       {
         "command": "claudeHistory.refresh",
@@ -67,6 +68,13 @@
       }
     },
     "menus": {
+      "view/title": [
+        {
+          "command": "claudeHistory.search",
+          "when": "view == claudeHistoryView",
+          "group": "navigation"
+        }
+      ],
       "view/item/context": [
         {
           "command": "claudeHistory.openFolder",
