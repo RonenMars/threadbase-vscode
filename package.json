@@ -38,7 +38,7 @@
         "title": "Claude History: Search",
         "icon": {
           "light": "media/zoom.svg",
-          "dark": "media/zoom.svg"
+          "dark": "media/zoom-dark.svg"
         }
       },
       {
@@ -78,7 +78,7 @@
         "title": "Claude History: Clear Search",
         "icon": {
           "light": "media/zoom-cancel.svg",
-          "dark": "media/zoom-cancel.svg"
+          "dark": "media/zoom-cancel-dark.svg"
         }
       }
     ],
