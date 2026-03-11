@@ -3,3 +3,4 @@ out/
 *.js.map
 coverage/
 package-lock.json
+.worktrees/

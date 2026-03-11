@@ -1,4 +1,4 @@
-import type { ConversationMeta } from '../core/types'
+import type { ConversationMeta, SortOption, DateRangeOption } from '../core/types'
 
 export interface SessionInfo {
   terminalId: number   // vscode.Terminal.processId — stable per session
@@ -10,6 +10,7 @@ export interface SessionInfo {
 // Extension Host → List Webview
 export type ListExtensionMessage =
   | { type: 'loadFolder'; folderPath: string; conversations: ConversationMeta[] }
+  | { type: 'loadPreferences'; sortBy: SortOption; dateRange: DateRangeOption }
   | { type: 'sessionOpened'; session: SessionInfo }
   | { type: 'sessionClosed'; terminalId: number }
   | { type: 'sessionFocused'; terminalId: number }
@@ -20,3 +21,4 @@ export type ListWebviewMessage =
   | { type: 'openConversation'; id: string }
   | { type: 'focusSession'; terminalId: number }
   | { type: 'startSession'; folderPath: string }
+  | { type: 'setPreferences'; sortBy: SortOption; dateRange: DateRangeOption }

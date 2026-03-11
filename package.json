@@ -4,9 +4,15 @@
   "description": "Search and browse Claude Code conversation history",
   "version": "0.1.0",
   "publisher": "claude-history",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
-  "activationEvents": ["onStartupFinished"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "viewsContainers": {
@@ -29,7 +35,11 @@
     "commands": [
       {
         "command": "claudeHistory.search",
-        "title": "Claude History: Search"
+        "title": "Claude History: Search",
+        "icon": {
+          "light": "media/zoom.svg",
+          "dark": "media/zoom-dark.svg"
+        }
       },
       {
         "command": "claudeHistory.refresh",
@@ -42,12 +52,34 @@
       {
         "command": "claudeHistory.openConversation",
         "title": "Claude History: Open Conversation",
-        "icon": "$(arrow-right)"
+        "icon": {
+          "light": "icons/comment-discussion-green-light.svg",
+          "dark": "icons/comment-discussion-green-dark.svg"
+        }
       },
       {
         "command": "claudeHistory.openFolder",
         "title": "Claude History: Open Folder",
-        "icon": "$(arrow-right)"
+        "icon": {
+          "light": "icons/comment-discussion-green-light.svg",
+          "dark": "icons/comment-discussion-green-dark.svg"
+        }
+      },
+      {
+        "command": "claudeHistory.openLeafFolder",
+        "title": "Claude History: Open Leaf Folder",
+        "icon": {
+          "light": "icons/comment-discussion-green-light.svg",
+          "dark": "icons/comment-discussion-green-dark.svg"
+        }
+      },
+      {
+        "command": "claudeHistory.clearSearch",
+        "title": "Claude History: Clear Search",
+        "icon": {
+          "light": "media/zoom-cancel.svg",
+          "dark": "media/zoom-cancel-dark.svg"
+        }
       }
     ],
     "configuration": {
@@ -61,10 +93,27 @@
       }
     },
     "menus": {
+      "view/title": [
+        {
+          "command": "claudeHistory.search",
+          "when": "view == claudeHistoryView",
+          "group": "navigation"
+        },
+        {
+          "command": "claudeHistory.clearSearch",
+          "when": "view == claudeHistoryView && claudeHistorySearchActive",
+          "group": "navigation"
+        }
+      ],
       "view/item/context": [
         {
           "command": "claudeHistory.openFolder",
           "when": "view == claudeHistoryView && viewItem == pathSegmentWithConversations",
+          "group": "inline"
+        },
+        {
+          "command": "claudeHistory.openLeafFolder",
+          "when": "view == claudeHistoryView && viewItem == pathSegmentLeaf",
           "group": "inline"
         }
       ]
@@ -78,6 +127,7 @@
     "vscode:prepublish": "node esbuild.js --production"
   },
   "dependencies": {
+    "@tanstack/react-virtual": "^3.13.21",
     "flexsearch": "^0.7.43",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
