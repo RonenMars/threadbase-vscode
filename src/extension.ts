@@ -13,7 +13,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(outputChannel)
 
   historyService = new HistoryService(context, outputChannel)
-  PathSegmentItem.extensionUri = context.extensionUri
   const treeProvider = new ConversationTreeProvider(historyService)
 
   const treeView = vscode.window.createTreeView('claudeHistoryView', {

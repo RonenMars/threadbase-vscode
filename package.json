@@ -110,6 +110,11 @@
           "command": "claudeHistory.openFolder",
           "when": "view == claudeHistoryView && viewItem == pathSegmentWithConversations",
           "group": "inline"
+        },
+        {
+          "command": "claudeHistory.openLeafFolder",
+          "when": "view == claudeHistoryView && viewItem == pathSegmentLeaf",
+          "group": "inline"
         }
       ]
     }

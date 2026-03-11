@@ -92,8 +92,6 @@ export class ConversationItem extends vscode.TreeItem {
 }
 
 export class PathSegmentItem extends vscode.TreeItem {
-  static extensionUri: vscode.Uri | undefined
-
   constructor(
     public readonly node: FileTreeNode,
     public readonly depth: number = 0,
@@ -111,12 +109,7 @@ export class PathSegmentItem extends vscode.TreeItem {
     this.tooltip = node.fullPath
 
     if (isLeaf) {
-      this.iconPath = PathSegmentItem.extensionUri
-        ? {
-            light: vscode.Uri.joinPath(PathSegmentItem.extensionUri, 'icons', 'comment-discussion-green-light.svg'),
-            dark: vscode.Uri.joinPath(PathSegmentItem.extensionUri, 'icons', 'comment-discussion-green-dark.svg'),
-          }
-        : new vscode.ThemeIcon('comment-discussion', new vscode.ThemeColor('terminal.ansiGreen'))
+      this.iconPath = new vscode.ThemeIcon('comment-discussion', new vscode.ThemeColor('terminal.ansiGreen'))
       this.contextValue = 'pathSegmentLeaf'
       this.command = {
         command: 'claudeHistory.openLeafFolder',
