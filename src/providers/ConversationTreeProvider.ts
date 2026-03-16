@@ -72,6 +72,14 @@ function compactTree(node: FileTreeNode): FileTreeNode {
   return node
 }
 
+function nodeHasLive(node: FileTreeNode, liveIds: Set<string>): boolean {
+  if (node.conversations.some(c => liveIds.has(c.id))) return true
+  for (const child of node.children.values()) {
+    if (nodeHasLive(child, liveIds)) return true
+  }
+  return false
+}
+
 // ─── Tree Items ───────────────────────────────────────────────────────
 
 export class ConversationItem extends vscode.TreeItem {
@@ -96,6 +104,7 @@ export class PathSegmentItem extends vscode.TreeItem {
   constructor(
     public readonly node: FileTreeNode,
     public readonly depth: number = 0,
+    public readonly isLive: boolean = false,
   ) {
     // Leaf nodes (conversations only, no children) are non-expandable; others expand/collapse by depth
     const isLeaf = node.conversations.length > 0 && node.children.size === 0
@@ -106,11 +115,13 @@ export class PathSegmentItem extends vscode.TreeItem {
         : vscode.TreeItemCollapsibleState.Collapsed
     super(node.name, state)
 
-    this.description = `[${node.totalConversations}]`
+    this.description = isLive ? `[${node.totalConversations}] ●` : `[${node.totalConversations}]`
     this.tooltip = node.fullPath
 
     if (isLeaf) {
-      this.iconPath = new vscode.ThemeIcon('comment-discussion', new vscode.ThemeColor('terminal.ansiGreen'))
+      this.iconPath = isLive
+        ? new vscode.ThemeIcon('sync~spin', new vscode.ThemeColor('terminal.ansiGreen'))
+        : new vscode.ThemeIcon('comment-discussion', new vscode.ThemeColor('terminal.ansiGreen'))
       this.contextValue = 'pathSegmentLeaf'
       this.command = {
         command: 'claudeHistory.openLeafFolder',
@@ -118,7 +129,9 @@ export class PathSegmentItem extends vscode.TreeItem {
         arguments: [this],
       }
     } else if (node.conversations.length > 0) {
-      this.iconPath = new vscode.ThemeIcon('folder')
+      this.iconPath = isLive
+        ? new vscode.ThemeIcon('sync~spin')
+        : new vscode.ThemeIcon('folder')
       this.contextValue = 'pathSegmentWithConversations'
     } else {
       this.iconPath = new vscode.ThemeIcon('folder')
@@ -150,6 +163,7 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
   private _loading = false
   private _totalCount = 0
   private _filteredCount = 0
+  private _liveConversationIds = new Set<string>()
 
   constructor(private readonly service: HistoryService) {}
 
@@ -181,6 +195,11 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
     return { total: this._totalCount, filtered: this._filteredCount }
   }
 
+  setLiveConversations(ids: Set<string>): void {
+    this._liveConversationIds = ids
+    this._onDidChangeTreeData.fire()
+  }
+
   getTreeItem(element: TreeNode): vscode.TreeItem {
     return element
   }
@@ -198,7 +217,8 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
       const sortedFolders = Array.from(element.node.children.values())
         .sort((a, b) => b.totalConversations - a.totalConversations)
       for (const child of sortedFolders) {
-        results.push(new PathSegmentItem(child, childDepth))
+        const live = this._liveConversationIds.size > 0 && nodeHasLive(child, this._liveConversationIds)
+        results.push(new PathSegmentItem(child, childDepth, live))
       }
 
       return results
@@ -219,7 +239,10 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
         const tree = compactTree(buildFileTree(matchingMeta))
         return Array.from(tree.children.values())
           .sort((a, b) => b.totalConversations - a.totalConversations)
-          .map(node => new PathSegmentItem(node, 0))
+          .map(node => {
+            const live = this._liveConversationIds.size > 0 && nodeHasLive(node, this._liveConversationIds)
+            return new PathSegmentItem(node, 0, live)
+          })
       }
 
       // Normal: build compacted file-path tree
@@ -237,7 +260,10 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
       return Array.from(tree.children.values())
         .sort((a, b) => b.totalConversations - a.totalConversations)
-        .map(node => new PathSegmentItem(node, 0))
+        .map(node => {
+          const live = this._liveConversationIds.size > 0 && nodeHasLive(node, this._liveConversationIds)
+          return new PathSegmentItem(node, 0, live)
+        })
     }
 
     return []
