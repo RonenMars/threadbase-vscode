@@ -1,6 +1,7 @@
 import * as vscode from 'vscode'
 import type { HistoryService } from '../services/HistoryService'
-import type { ConversationMeta } from '../core/types'
+import type { ConversationMeta, SortOption, DateRangeOption } from '../core/types'
+import { applyFilters } from '../core/filters'
 
 // ─── File path tree (mirrors Electron ResultsList tree mode) ─────────
 
@@ -144,7 +145,11 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
   private searchQuery = ''
   private projectFilter: string | undefined
+  private sortOrder: SortOption = 'recent'
+  private dateRange: DateRangeOption = 'all'
   private _loading = false
+  private _totalCount = 0
+  private _filteredCount = 0
 
   constructor(private readonly service: HistoryService) {}
 
@@ -162,6 +167,18 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
   setProjectFilter(projectPath: string | undefined): void {
     this.projectFilter = projectPath
+  }
+
+  setSortOrder(order: SortOption): void {
+    this.sortOrder = order
+  }
+
+  setDateRange(range: DateRangeOption): void {
+    this.dateRange = range
+  }
+
+  getConversationCounts(): { total: number; filtered: number } {
+    return { total: this._totalCount, filtered: this._filteredCount }
   }
 
   getTreeItem(element: TreeNode): vscode.TreeItem {
@@ -206,7 +223,13 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
       }
 
       // Normal: build compacted file-path tree
-      const allMeta = await this.service.getAllMeta(this.projectFilter)
+      const rawMeta = await this.service.getAllMeta(this.projectFilter)
+      this._totalCount = rawMeta.length
+      const allMeta = applyFilters(rawMeta, {
+        dateRange: this.dateRange,
+        sortBy: this.sortOrder,
+      })
+      this._filteredCount = allMeta.length
       if (allMeta.length === 0) {
         return [new PlaceholderItem('No conversations found', 'info')]
       }

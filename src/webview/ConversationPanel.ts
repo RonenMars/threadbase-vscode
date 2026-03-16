@@ -156,6 +156,11 @@ export class ConversationPanel {
 </html>`
   }
 
+  sendHighlightQuery(query: string): void {
+    const msg: ExtensionMessage = { type: 'highlightQuery', query }
+    this.panel.webview.postMessage(msg)
+  }
+
   dispose(): void {
     ConversationPanel.panels.delete(this.conversationId)
     this.panel.dispose()

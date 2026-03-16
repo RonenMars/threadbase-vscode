@@ -80,6 +80,30 @@
           "light": "media/zoom-cancel.svg",
           "dark": "media/zoom-cancel-dark.svg"
         }
+      },
+      {
+        "command": "claudeHistory.sortConversations",
+        "title": "Claude History: Sort Conversations",
+        "icon": "$(list-ordered)"
+      },
+      {
+        "command": "claudeHistory.filterByProject",
+        "title": "Claude History: Filter by Project",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "claudeHistory.clearProjectFilter",
+        "title": "Claude History: Clear Project Filter",
+        "icon": "$(filter-filled)"
+      },
+      {
+        "command": "claudeHistory.filterByDate",
+        "title": "Claude History: Filter by Date",
+        "icon": "$(calendar)"
+      },
+      {
+        "command": "claudeHistory.clearAllFilters",
+        "title": "Claude History: Clear All Filters"
       }
     ],
     "configuration": {
@@ -102,6 +126,26 @@
         {
           "command": "claudeHistory.clearSearch",
           "when": "view == claudeHistoryView && claudeHistorySearchActive",
+          "group": "navigation"
+        },
+        {
+          "command": "claudeHistory.sortConversations",
+          "when": "view == claudeHistoryView",
+          "group": "navigation"
+        },
+        {
+          "command": "claudeHistory.filterByProject",
+          "when": "view == claudeHistoryView && !claudeHistoryProjectFilterActive",
+          "group": "navigation"
+        },
+        {
+          "command": "claudeHistory.clearProjectFilter",
+          "when": "view == claudeHistoryView && claudeHistoryProjectFilterActive",
+          "group": "navigation"
+        },
+        {
+          "command": "claudeHistory.filterByDate",
+          "when": "view == claudeHistoryView",
           "group": "navigation"
         }
       ],
