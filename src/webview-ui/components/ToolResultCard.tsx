@@ -6,7 +6,8 @@ import ReadFileCard from './tool-cards/ReadFileCard'
 import WriteFileCard from './tool-cards/WriteFileCard'
 import GlobResultCard from './tool-cards/GlobResultCard'
 import GrepResultCard from './tool-cards/GrepResultCard'
-import { GenericToolCard, TaskAgentCard, TaskCreateCard, TaskUpdateCard } from './tool-cards/GenericToolCard'
+import { GenericToolCard } from './tool-cards/GenericToolCard'
+import { TaskAgentCard, TaskCreateCard, TaskUpdateCard } from './tool-cards/TaskToolCard'
 
 interface ToolResultCardProps {
   results: ToolResult[]

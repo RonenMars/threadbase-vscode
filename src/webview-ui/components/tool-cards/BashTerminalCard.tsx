@@ -1,8 +1,17 @@
 import React from 'react'
 import type { BashToolResult } from '../../types'
+import { CollapsibleJson, isValidJson } from './CollapsibleJson'
 
 interface Props {
   result: BashToolResult
+}
+
+function lineCount(s: string): number {
+  return s.split('\n').length
+}
+
+function shouldUseCollapsibleJson(s: string): boolean {
+  return isValidJson(s) && lineCount(s) > 5
 }
 
 export function BashTerminalCard({ result }: Props) {
@@ -14,10 +23,14 @@ export function BashTerminalCard({ result }: Props) {
         <div className="bash-interrupted">⚠ Interrupted</div>
       )}
       {result.stdout && (
-        <pre className="bash-stdout">{result.stdout}</pre>
+        shouldUseCollapsibleJson(result.stdout)
+          ? <CollapsibleJson content={result.stdout} label="stdout" />
+          : <pre className="bash-stdout">{result.stdout}</pre>
       )}
       {result.stderr && (
-        <pre className="bash-stderr">{result.stderr}</pre>
+        shouldUseCollapsibleJson(result.stderr)
+          ? <CollapsibleJson content={result.stderr} label="stderr" />
+          : <pre className="bash-stderr">{result.stderr}</pre>
       )}
       {!hasOutput && (
         <span className="bash-empty">(no output)</span>
