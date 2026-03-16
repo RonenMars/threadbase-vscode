@@ -701,4 +701,8 @@ export class ConversationScanner {
     }
     return Array.from(normalized).sort();
   }
+
+  getFilePaths(): string[] {
+    return Array.from(this.metadataCache.keys());
+  }
 }

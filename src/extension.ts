@@ -347,6 +347,49 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       },
     ),
   )
+
+  // ─── Live Chat Badge: FileSystemWatcher ────────────────────────────
+  // Watch all JSONL files for changes; debounce at 5s; mark conversation live for 30s
+
+  const liveFilePaths = new Map<string, number>() // filePath → timestamp of last change
+  const pendingDebounce = new Map<string, ReturnType<typeof setTimeout>>()
+  const LIVE_WINDOW_MS = 30_000
+  const DEBOUNCE_MS = 5_000
+  const CLEANUP_INTERVAL_MS = 35_000
+
+  function updateLiveConversations(): void {
+    const now = Date.now()
+    for (const [path, ts] of liveFilePaths) {
+      if (now - ts > LIVE_WINDOW_MS) {
+        liveFilePaths.delete(path)
+      }
+    }
+    treeProvider.setLiveConversations(new Set(liveFilePaths.keys()))
+  }
+
+  function onJsonlFileChanged(uri: vscode.Uri): void {
+    const filePath = uri.fsPath
+    // Only track files known to our index
+    if (!historyService?.getFilePaths().includes(filePath)) return
+
+    const existing = pendingDebounce.get(filePath)
+    if (existing !== undefined) clearTimeout(existing)
+
+    const timer = setTimeout(() => {
+      pendingDebounce.delete(filePath)
+      liveFilePaths.set(filePath, Date.now())
+      updateLiveConversations()
+    }, DEBOUNCE_MS)
+    pendingDebounce.set(filePath, timer)
+  }
+
+  const jsonlWatcher = vscode.workspace.createFileSystemWatcher('**/*.jsonl')
+  context.subscriptions.push(jsonlWatcher)
+  context.subscriptions.push(jsonlWatcher.onDidChange(onJsonlFileChanged))
+  context.subscriptions.push(jsonlWatcher.onDidCreate(onJsonlFileChanged))
+
+  const cleanupTimer = setInterval(updateLiveConversations, CLEANUP_INTERVAL_MS)
+  context.subscriptions.push({ dispose: () => clearInterval(cleanupTimer) })
 }
 
 export function deactivate(): void {

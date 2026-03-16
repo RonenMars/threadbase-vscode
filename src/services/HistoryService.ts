@@ -99,6 +99,11 @@ export class HistoryService {
     return this.scanner.getProjects();
   }
 
+  getFilePaths(): string[] {
+    if (!this.scanner) return [];
+    return this.scanner.getFilePaths();
+  }
+
   isInitialized(): boolean {
     return this.initialized;
   }
