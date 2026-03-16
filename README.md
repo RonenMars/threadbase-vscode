@@ -13,11 +13,15 @@ Claude Code stores all conversations as JSONL files on disk, organized by projec
 ## Features
 
 - **Conversation browser** — sidebar TreeView groups conversations by project, sorted by recency
-- **Full-text search** — `Claude History: Search` QuickPick searches across all conversation content using FlexSearch
+- **Full-text search** — `Claude History: Search` QuickPick searches across all conversation content using FlexSearch, with text highlighting in results
+- **Sort options** — six sort modes: Most Recent, Oldest First, Most Messages, Fewest Messages, Alphabetical, configurable via `claudeHistory.sortOrder`
+- **Date range filter** — filter to today, last 7 days, last 30 days, or all time via `claudeHistory.dateRange`
+- **Live file watcher** — conversations modified since the panel opened show a live badge; the tree auto-refreshes
 - **Rich conversation viewer** — React webview renders messages with specialized tool cards:
   - `Edit` diffs (structured patch hunks with old/new highlighting)
-  - `Bash` terminal output (stdout + stderr)
+  - `Bash` terminal output (stdout + stderr, with CollapsibleJson for structured output)
   - `Read`, `Write`, `Glob`, `Grep` file operations
+  - `Task` agent, `TodoWrite`, `TodoRead` task management cards
   - Generic fallback card for unknown tools
 - **Export** — export any conversation to Markdown, plain text, or JSON via VS Code's native save dialog
 - **Copy** — copy individual message content to clipboard
@@ -65,11 +69,13 @@ VS Code Webview (sandboxed iframe — no Node.js access)
         ├── ToolResultCard.tsx        ← Dispatcher — routes to the correct tool card
         └── tool-cards/
             ├── EditDiffCard.tsx      ← Structured patch diff viewer
-            ├── BashTerminalCard.tsx  ← stdout/stderr terminal output (rendered as <pre>)
+            ├── BashTerminalCard.tsx  ← stdout/stderr terminal output with CollapsibleJson
             ├── GrepResultCard.tsx    ← Grep match results with file/line context
             ├── GlobResultCard.tsx    ← File glob match list
             ├── ReadFileCard.tsx      ← File read operation card
             ├── WriteFileCard.tsx     ← File write operation card
+            ├── TaskToolCard.tsx      ← Task agent / TodoWrite / TodoRead cards
+            ├── CollapsibleJson.tsx   ← Expandable JSON viewer (used by BashTerminalCard)
             └── GenericToolCard.tsx   ← Fallback for unknown tool types
 ```
 
@@ -216,6 +222,8 @@ npx tsc --noEmit --project tsconfig.webview.json  # webview
 | `claudeHistory.refresh` | Claude History: Refresh Index | Rescans JSONL files and rebuilds the search index |
 | `claudeHistory.openConversation` | Claude History: Open Conversation | Opens a conversation in the webview panel |
 | `claudeHistory.openWorkspace` | Claude History: Open Workspace Conversations | Filters the tree to the current workspace's conversations |
+| `claudeHistory.setSortOrder` | Claude History: Set Sort Order | QuickPick to change the tree sort order |
+| `claudeHistory.setDateRange` | Claude History: Set Date Range | QuickPick to change the date range filter |
 
 All commands are also accessible from the activity bar sidebar panel's toolbar.
 
@@ -226,6 +234,8 @@ All commands are also accessible from the activity bar sidebar panel's toolbar.
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `claudeHistory.defaultProfileId` | `string` | `"default"` | Profile ID used for scanning when no explicit profile is selected |
+| `claudeHistory.sortOrder` | `string` | `"recent"` | Conversation sort order: `recent`, `oldest`, `messages-desc`, `messages-asc`, `alpha` |
+| `claudeHistory.dateRange` | `string` | `"all"` | Date range filter: `all`, `today`, `week`, `month`, `year` |
 
 Profiles are managed via `profiles.json` in VS Code's global storage directory. To find this directory, run **Developer: Open Extension Storage** from the command palette after the extension has activated.
 
@@ -284,7 +294,8 @@ This extension is a migration of [`claude-code-search-history`](https://github.c
 | 3 | HistoryService + ConversationTreeProvider | ✅ Complete |
 | 4 | Webview infrastructure (ConversationPanel + message protocol) | ✅ Complete |
 | 5 | React conversation viewer (all tool cards + message navigation) | ✅ Complete |
-| 6+ | Chat terminal (node-pty), worktrees panel, profiles UI | Planned |
+| 6 | Sort options, date filter, text highlighting, live file watcher, task tool cards | ✅ Complete |
+| 7+ | Chat terminal (node-pty), worktrees panel, profiles UI | Planned |
 
 **Dropped from extension scope (Electron-only):**
 - `ChatTerminal` — xterm.js + node-pty interactive terminal
