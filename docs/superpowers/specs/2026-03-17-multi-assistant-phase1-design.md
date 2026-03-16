@@ -159,7 +159,7 @@ Thin wrapper around the existing `ConversationScanner`. No changes to scanner in
   - `model` ← `undefined` (not available on `ConversationMeta`; populated in `loadSession()`)
   - `gitBranch` ← `undefined` (not available on `ConversationMeta`; populated in `loadSession()`)
 - `loadSession()`: calls `scanner.getConversation(session.id)`, maps result to `ProviderSession` with `messages`, `model`, and `gitBranch` populated
-- `resumeCommand()`: returns `"claude --resume " + session.id`
+- `resumeCommand()`: returns `"claude --resume " + sessionUUID` where `sessionUUID` is derived as `session.id.split('/').pop()?.replace('.jsonl', '')` (the file basename without extension, which equals the Claude session UUID)
 
 The existing LRU cache and incremental indexer remain entirely within `ConversationScanner`. `ClaudeProvider` does not replicate them.
 
@@ -183,7 +183,9 @@ The existing LRU cache and incremental indexer remain entirely within `Conversat
 
 **`scanSessions()`**: for each `.jsonl` file, parse lines to extract metadata only (no full message array). `title` = content of first `event_msg` human turn, truncated to 120 chars. `messageCount` = count of human + assistant turns. `lastModified` = file `mtime`. If a file contains multiple `session_meta` blocks, each produces a separate `ProviderSession`.
 
-**`loadSession()`**: re-parse the file fully (matching by `id` from the `session_meta` block), populating `messages`.
+**Session ID → file path mapping**: Because Codex session IDs come from `session_meta.id` (not the file path), `CodexProvider` must maintain an internal `Map<string, string>` (`sessionId → filePath`) populated during `scanSessions()`. `loadSession()` uses this map to find the correct file. If the map is empty (i.e., `scanSessions()` has not been called), `loadSession()` throws an error.
+
+**`loadSession()`**: looks up `session.id` in the internal map to get the file path, re-parses that file fully, populates `messages`.
 
 **`resumeCommand()`**: returns `"codex resume " + session.id`.
 
@@ -194,18 +196,22 @@ The existing LRU cache and incremental indexer remain entirely within `Conversat
 `HistoryService` gains a `ProviderRegistry` instance constructed in its constructor. `ClaudeProvider` is always registered. `CodexProvider` is registered only when `claudeHistory.enabledProviders` includes `"codex"`.
 
 The public API surface of `HistoryService` changes minimally:
-- `getAllMeta()` — return type changes from `Promise<ConversationMeta[]>` to `Promise<ProviderSession[]>`; calls `registry.getSessions()`
+- `getAllMeta()` — return type changes from `Promise<ConversationMeta[]>` to `Promise<ProviderSession[]>`; calls `registry.getSessions()` with current `enabledProviders` filter
 - `getConversation(id)` — unchanged signature; calls `registry.loadSession()`; return type changes to `Promise<ProviderSession | null>`
-- `search()` — unchanged; operates on the merged session list
-- `initialize()` / `rebuild()` — unchanged; re-scan all registered providers
+- `search()` — **Phase 1: searches Claude sessions only**. `SearchIndexer` continues to index `ConversationMeta` objects from `ClaudeProvider`. Codex sessions are surfaced via `getAllMeta()` but are not full-text searchable in Phase 1. Adding Codex to the search index is Phase 2 scope.
+- `initialize()` / `rebuild()` — unchanged signatures; `rebuild()` reads `claudeHistory.enabledProviders` internally to determine the `getSessions()` filter; no new parameters needed
 
 The existing `ConversationScanner` and `SearchIndexer` remain instantiated and used internally by `ClaudeProvider`.
 
-The `ProviderRegistry` is constructed **once** in `HistoryService`'s constructor. Both `ClaudeProvider` and `CodexProvider` are registered at startup (regardless of the `enabledProviders` setting); enablement is controlled at query time by reading `claudeHistory.enabledProviders` and passing it as `SessionFilter.providerIds` to `getSessions()`. The registry is not rebuilt when settings change — only the filter passed to `getSessions()` changes.
+**Additional consumers of `getAllMeta()` that must be migrated:**
+- `ConversationListPanel` calls `service.getAllMeta()` and filters by `projectPath`. Its `applyFilters()` call and `ListExtensionMessage.conversations` field must be updated from `ConversationMeta[]` to `ProviderSession[]`. Field mapping: `meta.preview` → `session.title`, `meta.timestamp` → `session.lastModified.toISOString()`, `meta.projectPath` → `session.projectPath`, `meta.sessionId` → `session.id`.
+- `applyFilters()` in `src/core/filters.ts` is typed `(items: ConversationMeta[], ...) => ConversationMeta[]`; update its type parameter to `ProviderSession`. Only the `projectPath` filter applies in Phase 1 (Codex sessions carry `projectPath` via the `cwd` field of `session_meta`).
 
-When `claudeHistory.enabledProviders` changes (via VS Code settings or the configure-providers command), `HistoryService` calls `rebuild()` with the updated filter, which re-scans providers and refreshes all consumers.
+The `ProviderRegistry` is constructed **once** in `HistoryService`'s constructor. Both `ClaudeProvider` and `CodexProvider` are registered at startup; enablement is controlled at query time by reading `claudeHistory.enabledProviders` and passing it as `SessionFilter.providerIds` to `getSessions()`. The registry is not rebuilt when settings change.
 
-`ClaudeProvider` is always registered in the registry regardless of its `isAvailable()` result. If `~/.claude/` is absent, `scanSessions()` returns an empty array — no sessions, no error. The filter panel shows all registered providers; unchecking Claude hides Claude sessions even if the directory exists.
+When `claudeHistory.enabledProviders` changes, `HistoryService` calls `rebuild()`, which re-reads the setting and refreshes all consumers. No signature change to `rebuild()` is needed.
+
+`ClaudeProvider` is always registered regardless of `isAvailable()`. If `~/.claude/` is absent, `scanSessions()` returns an empty array — no sessions, no error.
 
 ---
 
@@ -254,15 +260,15 @@ On extension activation, after `HistoryService` initializes:
 `ConversationTreeProvider` currently works with `ConversationMeta` objects. As part of this change, it must be migrated to consume `ProviderSession` objects instead — since `HistoryService.getAllMeta()` now returns `ProviderSession[]`.
 
 **Migration scope:**
-- `buildFileTree(metas: ConversationMeta[])` → `buildFileTree(sessions: ProviderSession[])`. The `FileTreeNode` type stores `ConversationMeta` references; change these to `ProviderSession`.
-- `ConversationItem` stores `public readonly meta: ConversationMeta`; change to `ProviderSession`. Update the constructor to read `session.title` (instead of `meta.preview`), `session.lastModified.toISOString()` (instead of `meta.timestamp`), and `session.id`.
-- All call sites that pass `ConversationMeta` fields to tree item constructors must be updated to use the equivalent `ProviderSession` fields.
+- `buildFileTree(metas: ConversationMeta[])` → `buildFileTree(sessions: ProviderSession[])`. The `FileTreeNode` type stores `ConversationMeta` references; change these to `ProviderSession`. Update all usages of `meta.projectPath` → `session.projectPath`, `meta.timestamp` → `session.lastModified.toISOString()`, `meta.preview` → `session.title`, etc.
+- `ConversationItem` stores `public readonly meta: ConversationMeta`; update to `ProviderSession`. Update field accesses inside the constructor. Note: `ConversationItem` is currently not rendered in the tree (only instantiated as a type guard in `extension.ts`); update it for type consistency.
+- All call sites in `getChildren()` that pass `ConversationMeta` to `applyFilters()` or `buildFileTree()` must be updated.
 
-**Provider badge**: once migrated, `ConversationItem.description` appends ` · [codex]` or ` · [claude]` **only when multiple providers are enabled** (i.e. `enabledProviders.length > 1`). The existing `formatTimeAgo(timestamp)` portion of `description` is retained; the provider suffix is appended after it. When only Claude is enabled (default), the tree is visually unchanged.
+**Provider badge**: `PathSegmentItem` is the rendered leaf-level node in the current tree. When multiple providers are enabled, `PathSegmentItem.description` appends ` · [codex]` or ` · [claude]` based on the provider of the sessions in the underlying `FileTreeNode`. For **leaf nodes** (single conversation), append the provider suffix after the existing `formatTimeAgo` string. For **intermediate nodes** (multiple conversations), the provider suffix is omitted — only leaf nodes show provider badges. When only Claude is enabled (default), the tree is visually unchanged.
 
 ### Filter panel — provider section
 
-The existing filter panel gains a **Provider** section with one checkbox per registered provider (label = `provider.displayName`). Checking/unchecking a provider updates a local filter state that is passed as `SessionFilter.providerIds` to `registry.getSessions()`. Default: all enabled providers checked.
+The existing filter panel gains a **Provider** section with one checkbox per **registered** provider (label = `provider.displayName`). In Phase 1, both Claude and Codex are always registered. A provider is checked by default only if it is present in `claudeHistory.enabledProviders`. Checking/unchecking a provider updates a local filter state that is passed as `SessionFilter.providerIds` to `registry.getSessions()`. Toggling a checkbox does NOT update the persistent `enabledProviders` setting — it is a per-session view filter only.
 
 ---
 
