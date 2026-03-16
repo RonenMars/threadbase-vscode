@@ -148,14 +148,14 @@ Thin wrapper around the existing `ConversationScanner`. No changes to scanner in
 
 - `id`: `"claude"`
 - `displayName`: `"Claude Code"`
-- `isAvailable()`: resolves `true` if `~/.claude/` directory exists, `false` otherwise
+- `isAvailable()`: resolves `true` if `~/.claude/` directory exists, `false` otherwise. (Note: the existing codebase supports multiple Claude profiles via configured `configDir` paths; Phase 1 checks only the default `~/.claude/` for availability.)
 - `scanSessions()`: calls `scanner.scanAllMeta()`, maps each `ConversationMeta` → `ProviderSession`:
-  - `id` ← `meta.sessionId`
+  - `id` ← `meta.id` (the file path — must match the key used by `scanner.getConversation()`)
   - `provider` ← `"claude"`
   - `projectPath` ← `meta.projectPath`
   - `title` ← `meta.preview` (first message excerpt already computed by scanner)
   - `messageCount` ← `meta.messageCount`
-  - `lastModified` ← `new Date(meta.lastModified)`
+  - `lastModified` ← `new Date(meta.timestamp)` (`ConversationMeta.timestamp` is an ISO string)
   - `model` ← `undefined` (not available on `ConversationMeta`; populated in `loadSession()`)
   - `gitBranch` ← `undefined` (not available on `ConversationMeta`; populated in `loadSession()`)
 - `loadSession()`: calls `scanner.getConversation(session.id)`, maps result to `ProviderSession` with `messages`, `model`, and `gitBranch` populated
@@ -176,7 +176,7 @@ The existing LRU cache and incremental indexer remain entirely within `Conversat
 | `session_meta` | Extract `id`, `cwd`, `model` for the session header |
 | `event_msg` where `event.type === "human"` | User turn — `event.message.content` |
 | `response_item` where `item.type === "message"` | Assistant turn — `item.content[].text` |
-| `TokenCount` | Attach `inputTokens`, `outputTokens` to preceding assistant message |
+| `"TokenCount"` (exact string) | Attach `inputTokens`, `outputTokens` to preceding assistant message |
 | anything else | Skip |
 
 **Multi-session files**: A single `.jsonl` file may contain multiple `session_meta` lines (one per session). When a second `session_meta` line is encountered, the current session is finalized and a new session accumulator begins. `scanSessions()` may therefore return multiple `ProviderSession` objects from a single file.
@@ -193,15 +193,17 @@ The existing LRU cache and incremental indexer remain entirely within `Conversat
 
 `HistoryService` gains a `ProviderRegistry` instance constructed in its constructor. `ClaudeProvider` is always registered. `CodexProvider` is registered only when `claudeHistory.enabledProviders` includes `"codex"`.
 
-The public API surface of `HistoryService` is **unchanged**:
-- `getAllMeta()` → calls `registry.getSessions()`
-- `getConversation(id)` → calls `registry.loadSession()`
-- `search()` → operates on the merged session list
-- `refresh()` → re-scans all registered providers
+The public API surface of `HistoryService` changes minimally:
+- `getAllMeta()` — return type changes from `Promise<ConversationMeta[]>` to `Promise<ProviderSession[]>`; calls `registry.getSessions()`
+- `getConversation(id)` — unchanged signature; calls `registry.loadSession()`; return type changes to `Promise<ProviderSession | null>`
+- `search()` — unchanged; operates on the merged session list
+- `initialize()` / `rebuild()` — unchanged; re-scan all registered providers
 
-The existing `ConversationScanner` and `ConversationIndexer` remain instantiated and used internally by `ClaudeProvider`.
+The existing `ConversationScanner` and `SearchIndexer` remain instantiated and used internally by `ClaudeProvider`.
 
-The `ProviderRegistry` is constructed **once** in `HistoryService`'s constructor. Provider enablement is controlled at query time via `SessionFilter.providerIds` — the registry is not rebuilt when settings change. When `claudeHistory.enabledProviders` changes, `HistoryService` reads the current setting value and passes it as `providerIds` in the next `getSessions()` call, then emits a refresh event.
+The `ProviderRegistry` is constructed **once** in `HistoryService`'s constructor. Both `ClaudeProvider` and `CodexProvider` are registered at startup (regardless of the `enabledProviders` setting); enablement is controlled at query time by reading `claudeHistory.enabledProviders` and passing it as `SessionFilter.providerIds` to `getSessions()`. The registry is not rebuilt when settings change — only the filter passed to `getSessions()` changes.
+
+When `claudeHistory.enabledProviders` changes (via VS Code settings or the configure-providers command), `HistoryService` calls `rebuild()` with the updated filter, which re-scans providers and refreshes all consumers.
 
 `ClaudeProvider` is always registered in the registry regardless of its `isAvailable()` result. If `~/.claude/` is absent, `scanSessions()` returns an empty array — no sessions, no error. The filter panel shows all registered providers; unchecking Claude hides Claude sessions even if the directory exists.
 
@@ -249,9 +251,14 @@ On extension activation, after `HistoryService` initializes:
 
 ### Tree view — provider badge
 
-`ConversationTreeProvider` currently works with `ConversationMeta` objects directly. As part of this change, it must be migrated to consume `ProviderSession` objects instead — sourced from `HistoryService.getAllMeta()` which now returns `ProviderSession[]`. The tree item rendering logic is otherwise unchanged; the migration is a type substitution at the point where tree items are constructed from session data.
+`ConversationTreeProvider` currently works with `ConversationMeta` objects. As part of this change, it must be migrated to consume `ProviderSession` objects instead — since `HistoryService.getAllMeta()` now returns `ProviderSession[]`.
 
-Once migrated, `ConversationTreeProvider` adds a `[codex]` / `[claude]` suffix to `TreeItem.description` **only when multiple providers are enabled**. When only Claude is enabled (default), the tree is visually unchanged.
+**Migration scope:**
+- `buildFileTree(metas: ConversationMeta[])` → `buildFileTree(sessions: ProviderSession[])`. The `FileTreeNode` type stores `ConversationMeta` references; change these to `ProviderSession`.
+- `ConversationItem` stores `public readonly meta: ConversationMeta`; change to `ProviderSession`. Update the constructor to read `session.title` (instead of `meta.preview`), `session.lastModified.toISOString()` (instead of `meta.timestamp`), and `session.id`.
+- All call sites that pass `ConversationMeta` fields to tree item constructors must be updated to use the equivalent `ProviderSession` fields.
+
+**Provider badge**: once migrated, `ConversationItem.description` appends ` · [codex]` or ` · [claude]` **only when multiple providers are enabled** (i.e. `enabledProviders.length > 1`). The existing `formatTimeAgo(timestamp)` portion of `description` is retained; the provider suffix is appended after it. When only Claude is enabled (default), the tree is visually unchanged.
 
 ### Filter panel — provider section
 
