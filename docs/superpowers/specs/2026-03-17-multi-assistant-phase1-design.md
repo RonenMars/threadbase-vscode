@@ -209,7 +209,7 @@ async getProviderSessions(filter?: SessionFilter): Promise<ProviderSession[]> {
 }
 ```
 
-**Two additional public methods are added** (the only other new public surface):
+**One additional public method is added** (beyond `getProviderSessions`):
 
 ```typescript
 // For the claudeHistory.resumeProviderSession command handler in extension.ts
@@ -299,7 +299,7 @@ export type TreeNode = ConversationItem | PathSegmentItem | PlaceholderItem | Pr
 - When `element` is `undefined` (root): **after** building the existing Claude tree nodes, append a `ProviderGroupItem("Codex CLI")` **only if** `claudeHistory.enabledProviders` includes `"codex"`. If the user has toggled off the Codex section in the filter panel (see §8 filter panel below), skip the append.
 - When `element` is a `ProviderGroupItem`: call `historyService.getProviderSessions({ providerIds: ["codex"] })` and return a `ProviderSessionItem` for each result.
 - All other `getChildren()` branches are unchanged.
-- The `_onDidChangeTreeData` emitter type must accept the widened `TreeNode` union: `vscode.EventEmitter<TreeNode | undefined>`.
+- The existing `_onDidChangeTreeData` emitter is already typed as `vscode.EventEmitter<TreeNode | undefined | void>` and uses the `TreeNode` alias — no emitter type change is needed. The emitter will automatically accept the new union members once `TreeNode` is widened.
 
 **Refresh trigger:** In `ConversationTreeProvider`'s constructor, subscribe to `historyService.onDidChangeProviderSessions` and store the returned `Disposable`. On event, call `this._onDidChangeTreeData.fire(undefined)`. Dispose in `ConversationTreeProvider.dispose()`.
 
