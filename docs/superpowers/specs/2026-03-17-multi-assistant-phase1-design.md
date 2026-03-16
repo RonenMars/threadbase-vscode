@@ -13,9 +13,11 @@ Add a provider abstraction layer to the VS Code extension so it can display sess
 2. A `ProviderRegistry` that merges sessions from all enabled providers.
 3. `ClaudeProvider` — a thin wrapper around the existing `ConversationScanner`, preserving all current behavior.
 4. `CodexProvider` — new provider for OpenAI Codex CLI sessions (`~/.codex/sessions/`).
-5. UI updates: provider badge, provider filter, Codex auto-detection notification.
+5. UI updates: Codex CLI section in the session tree, provider filter, Codex auto-detection notification.
 
-**Out of scope for Phase 1:** Continue.dev, OpenCode, Amazon Q, Aider, SQLite reading, the IntelliJ plugin, the Go CLI.
+**Design principle for Phase 1:** All existing `HistoryService` methods, types, and consumers (`ConversationListPanel`, `ConversationPanel`, `applyFilters()`, webview protocol, `getProjects()`, `getFilePaths()`) are **completely unchanged**. Codex sessions are shown in a new separate section in the tree — not mixed with Claude sessions. A single new `HistoryService.getProviderSessions()` method bridges the new registry to the tree.
+
+**Out of scope for Phase 1:** Continue.dev, OpenCode, Amazon Q, Aider, SQLite reading, the IntelliJ plugin, the Go CLI, full-text search for Codex sessions, Codex session detail view (ConversationPanel), ConversationListPanel changes.
 
 ---
 
@@ -38,8 +40,10 @@ vscode-claude-code-manager/
         claude.ts          ← ClaudeProvider (wraps ConversationScanner)
         codex.ts           ← CodexProvider (new)
     services/
-      HistoryService.ts    ← updated to use ProviderRegistry
-    ...existing files unchanged...
+      HistoryService.ts    ← one new method added; all existing methods unchanged
+    providers/
+      ConversationTreeProvider.ts  ← Codex CLI section added; existing logic unchanged
+    ...all other files unchanged...
   package.json             ← adds "@threadbase/core": "file:./packages/threadbase-core"
 ```
 
@@ -193,25 +197,23 @@ The existing LRU cache and incremental indexer remain entirely within `Conversat
 
 ## 5. HistoryService Changes
 
-`HistoryService` gains a `ProviderRegistry` instance constructed in its constructor. `ClaudeProvider` is always registered. `CodexProvider` is registered only when `claudeHistory.enabledProviders` includes `"codex"`.
+`HistoryService` gains a `ProviderRegistry` instance constructed in its constructor. Both `ClaudeProvider` and `CodexProvider` are always registered at construction time. The `ProviderRegistry` is constructed **once** and never rebuilt.
 
-The public API surface of `HistoryService` changes minimally:
-- `getAllMeta()` — return type changes from `Promise<ConversationMeta[]>` to `Promise<ProviderSession[]>`; calls `registry.getSessions()` with current `enabledProviders` filter
-- `getConversation(id)` — unchanged signature; calls `registry.loadSession()`; return type changes to `Promise<ProviderSession | null>`
-- `search()` — **Phase 1: searches Claude sessions only**. `SearchIndexer` continues to index `ConversationMeta` objects from `ClaudeProvider`. Codex sessions are surfaced via `getAllMeta()` but are not full-text searchable in Phase 1. Adding Codex to the search index is Phase 2 scope.
-- `initialize()` / `rebuild()` — unchanged signatures; `rebuild()` reads `claudeHistory.enabledProviders` internally to determine the `getSessions()` filter; no new parameters needed
+**All existing `HistoryService` public methods are completely unchanged** — signatures, return types (`ConversationMeta[]`, `Conversation | null`, etc.), and implementations remain identical. The existing `ConversationScanner`, `SearchIndexer`, `getProjects()`, `getFilePaths()`, and all other functionality continue to work exclusively with Claude sessions.
 
-The existing `ConversationScanner` and `SearchIndexer` remain instantiated and used internally by `ClaudeProvider`.
+**One new method is added:**
 
-**Additional consumers of `getAllMeta()` that must be migrated:**
-- `ConversationListPanel` calls `service.getAllMeta()` and filters by `projectPath`. Its `applyFilters()` call and `ListExtensionMessage.conversations` field must be updated from `ConversationMeta[]` to `ProviderSession[]`. Field mapping: `meta.preview` → `session.title`, `meta.timestamp` → `session.lastModified.toISOString()`, `meta.projectPath` → `session.projectPath`, `meta.sessionId` → `session.id`.
-- `applyFilters()` in `src/core/filters.ts` is typed `(items: ConversationMeta[], ...) => ConversationMeta[]`; update its type parameter to `ProviderSession`. Only the `projectPath` filter applies in Phase 1 (Codex sessions carry `projectPath` via the `cwd` field of `session_meta`).
+```typescript
+async getProviderSessions(filter?: SessionFilter): Promise<ProviderSession[]> {
+  return this.registry.getSessions(filter);
+}
+```
 
-The `ProviderRegistry` is constructed **once** in `HistoryService`'s constructor. Both `ClaudeProvider` and `CodexProvider` are registered at startup; enablement is controlled at query time by reading `claudeHistory.enabledProviders` and passing it as `SessionFilter.providerIds` to `getSessions()`. The registry is not rebuilt when settings change.
+This is the only new entry point for Codex (and future) sessions. `ConversationTreeProvider` calls `getProviderSessions({ providerIds: ["codex"] })` to populate the Codex CLI section in the tree.
 
-When `claudeHistory.enabledProviders` changes, `HistoryService` calls `rebuild()`, which re-reads the setting and refreshes all consumers. No signature change to `rebuild()` is needed.
+When `claudeHistory.enabledProviders` changes, `HistoryService` calls `rebuild()` (no signature change). `rebuild()` also emits `onDidChangeProviderSessions` — a new `vscode.EventEmitter<void>` on `HistoryService` that `ConversationTreeProvider` subscribes to for refreshing the Codex section.
 
-`ClaudeProvider` is always registered regardless of `isAvailable()`. If `~/.claude/` is absent, `scanSessions()` returns an empty array — no sessions, no error.
+`ClaudeProvider` is always registered regardless of `isAvailable()`. If `~/.claude/` is absent, `scanSessions()` returns an empty array silently.
 
 ---
 
@@ -255,20 +257,43 @@ On extension activation, after `HistoryService` initializes:
 
 ## 8. UI Changes
 
-### Tree view — provider badge
+### Tree view — Codex CLI section
 
-`ConversationTreeProvider` currently works with `ConversationMeta` objects. As part of this change, it must be migrated to consume `ProviderSession` objects instead — since `HistoryService.getAllMeta()` now returns `ProviderSession[]`.
+The existing `ConversationTreeProvider` logic (`buildFileTree`, `PathSegmentItem`, `ConversationItem`, `applyFilters`, `applySorting`, etc.) is **completely unchanged**. Codex sessions are displayed as a separate collapsible group at the bottom of the tree — not mixed with Claude sessions.
 
-**Migration scope:**
-- `buildFileTree(metas: ConversationMeta[])` → `buildFileTree(sessions: ProviderSession[])`. The `FileTreeNode` type stores `ConversationMeta` references; change these to `ProviderSession`. Update all usages of `meta.projectPath` → `session.projectPath`, `meta.timestamp` → `session.lastModified.toISOString()`, `meta.preview` → `session.title`, etc.
-- `ConversationItem` stores `public readonly meta: ConversationMeta`; update to `ProviderSession`. Update field accesses inside the constructor. Note: `ConversationItem` is currently not rendered in the tree (only instantiated as a type guard in `extension.ts`); update it for type consistency.
-- All call sites in `getChildren()` that pass `ConversationMeta` to `applyFilters()` or `buildFileTree()` must be updated.
+**Two new `TreeItem` subclasses** (add to `ConversationTreeProvider.ts`):
 
-**Provider badge**: `PathSegmentItem` is the rendered leaf-level node in the current tree. When multiple providers are enabled, `PathSegmentItem.description` appends ` · [codex]` or ` · [claude]` based on the provider of the sessions in the underlying `FileTreeNode`. For **leaf nodes** (single conversation), append the provider suffix after the existing `formatTimeAgo` string. For **intermediate nodes** (multiple conversations), the provider suffix is omitted — only leaf nodes show provider badges. When only Claude is enabled (default), the tree is visually unchanged.
+1. **`ProviderGroupItem extends vscode.TreeItem`** — collapsible top-level label for a provider group.
+   - `label` = provider `displayName` (e.g. `"Codex CLI"`)
+   - `collapsibleState` = `Expanded`
+   - `contextValue` = `"providerGroup"`
+
+2. **`ProviderSessionItem extends vscode.TreeItem`** — leaf item representing one Codex session.
+   - `label` = `session.title`
+   - `description` = `formatTimeAgo(session.lastModified.toISOString())` + ` [${session.messageCount}]`
+   - `tooltip` = `session.projectPath`
+   - `command` = `{ command: "claudeHistory.resumeProviderSession", arguments: [session] }` — opens a terminal and runs `provider.resumeCommand(session)`.
+   - `contextValue` = `"providerSession"`
+
+**Changes to `getChildren()`:**
+
+- When `element` is `undefined` (root): append a `ProviderGroupItem("Codex CLI")` **after** the existing Claude tree nodes, **only if** `claudeHistory.enabledProviders` includes `"codex"`.
+- When `element` is a `ProviderGroupItem`: call `historyService.getProviderSessions({ providerIds: ["codex"] })` and return a `ProviderSessionItem` for each result.
+- All other `getChildren()` branches are unchanged.
+
+**Refresh trigger:** `ConversationTreeProvider` subscribes to `historyService.onDidChangeProviderSessions`. On event, call `this._onDidChangeTreeData.fire(undefined)` to refresh the full tree.
+
+### New command: `claudeHistory.resumeProviderSession`
+
+Registered in `extension.ts`. Takes a `ProviderSession` argument from the tree item command. Looks up the provider via `registry.getProviders().find(p => p.id === session.provider)`, calls `provider.resumeCommand(session)`, and opens an integrated terminal running that command.
 
 ### Filter panel — provider section
 
-The existing filter panel gains a **Provider** section with one checkbox per **registered** provider (label = `provider.displayName`). In Phase 1, both Claude and Codex are always registered. A provider is checked by default only if it is present in `claudeHistory.enabledProviders`. Checking/unchecking a provider updates a local filter state that is passed as `SessionFilter.providerIds` to `registry.getSessions()`. Toggling a checkbox does NOT update the persistent `enabledProviders` setting — it is a per-session view filter only.
+The existing filter panel gains a **Provider** section with one checkbox per **registered** provider (label = `provider.displayName`). In Phase 1, both Claude and Codex are always registered. A provider's checkbox is checked by default only if it is present in `claudeHistory.enabledProviders`.
+
+- Unchecking Claude: passes `providerIds: ["codex"]` to the existing `getSessions()`/`getChildren()` — effectively hides the Claude tree (achieved by skipping the Claude `buildFileTree` call).
+- Unchecking Codex: omits the `ProviderGroupItem` from `getChildren()` root results.
+- Toggling a checkbox does NOT update the persistent `enabledProviders` setting — it is a per-session view filter only.
 
 ---
 
@@ -299,7 +324,12 @@ The existing filter panel gains a **Provider** section with one checkbox per **r
 
 ### `HistoryService`
 - Existing tests pass unchanged (public API contract preserved)
-- New: `getAllMeta()` with Codex provider enabled merges sessions from both providers
+- New: `getProviderSessions({ providerIds: ["codex"] })` returns only Codex sessions
+
+### `ConversationTreeProvider`
+- `getChildren(undefined)` includes `ProviderGroupItem` when Codex is in `enabledProviders`
+- `getChildren(ProviderGroupItem)` returns `ProviderSessionItem[]`
+- `getChildren(undefined)` excludes `ProviderGroupItem` when Codex is not enabled
 
 ---
 
@@ -311,3 +341,6 @@ The existing filter panel gains a **Provider** section with one checkbox per **r
 - Electron app (`cc-history` — source not available)
 - Renaming the extension from "Claude Code Manager"
 - Full tool-call card rendering for Codex messages (shown as plain text in Phase 1)
+- Codex session detail view in `ConversationPanel` (Phase 2 — requires `ProviderMessage[]` → `ConversationMessage[]` conversion)
+- Full-text search for Codex sessions (Phase 2 — requires `SearchIndexer` extension)
+- `ConversationListPanel`, `applyFilters()`, `applyFilters()`, `getProjects()`, `getFilePaths()` changes (Phase 2)
