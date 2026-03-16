@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import type { CSSProperties } from 'react'
 import type { ConversationMeta, SortOption, DateRangeOption } from './types'
 import type { SessionInfo, ListExtensionMessage } from './types'
@@ -7,6 +8,7 @@ import { applyFilters } from '../core/filters'
 import { SessionCard } from './components/SessionCard'
 import { ConversationCard } from './components/ConversationCard'
 import { FilterBar } from './components/FilterBar'
+import ErrorBoundary from './components/ErrorBoundary'
 
 const sectionHeader: CSSProperties = {
   display: 'flex',
@@ -42,11 +44,17 @@ export default function App() {
   const [focusedTerminalId, setFocusedTerminalId] = useState<number | null>(null)
   const [sortBy, setSortBy] = useState<SortOption>('recent')
   const [dateRange, setDateRange] = useState<DateRangeOption>('all')
+  const [prefsLoaded, setPrefsLoaded] = useState(false)
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
       const msg = event.data as ListExtensionMessage
       switch (msg.type) {
+        case 'loadPreferences':
+          setSortBy(msg.sortBy)
+          setDateRange(msg.dateRange)
+          setPrefsLoaded(true)
+          break
         case 'loadFolder':
           setFolderPath(msg.folderPath)
           setConversations(msg.conversations)
@@ -70,10 +78,24 @@ export default function App() {
     return () => window.removeEventListener('message', handler)
   }, [])
 
+  useEffect(() => {
+    if (!prefsLoaded) return
+    postMessage({ type: 'setPreferences', sortBy, dateRange })
+  }, [sortBy, dateRange, prefsLoaded])
+
   const filtered = useMemo(
     () => applyFilters(conversations, { sortBy, dateRange }),
     [conversations, sortBy, dateRange],
   )
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
+
+  const virtualizer = useVirtualizer({
+    count: filtered.length,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => 80,
+    overscan: 5,
+  })
 
   const folderName = folderPath.split('/').filter(Boolean).pop() ?? folderPath
 
@@ -113,15 +135,34 @@ export default function App() {
 
       <FilterBar sortBy={sortBy} dateRange={dateRange} onSortChange={setSortBy} onDateRangeChange={setDateRange} />
 
-      <div style={{ flex: 1, overflowY: 'auto' }}>
+      <ErrorBoundary>
         {filtered.length === 0 ? (
           <div style={{ padding: 16, color: 'var(--vscode-descriptionForeground)', fontSize: 13 }}>
             No conversations found
           </div>
         ) : (
-          filtered.map(m => <ConversationCard key={m.id} meta={m} />)
+          <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto' }}>
+            <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
+              {virtualizer.getVirtualItems().map((virtualRow) => (
+                <div
+                  key={virtualRow.key}
+                  data-index={virtualRow.index}
+                  ref={virtualizer.measureElement}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
+                >
+                  <ConversationCard meta={filtered[virtualRow.index]} />
+                </div>
+              ))}
+            </div>
+          </div>
         )}
-      </div>
+      </ErrorBoundary>
     </div>
   )
 }

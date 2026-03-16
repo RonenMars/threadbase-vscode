@@ -54,4 +54,74 @@ describe('applySorting', () => {
     const result = applySorting(ITEMS, 'most-messages')
     expect(result[0].id).toBe('c') // 8 messages
   })
+
+  it('sorts by alphabetical (project name A-Z)', () => {
+    const items = [
+      makeMeta({ id: 'z', projectName: 'zeta' }),
+      makeMeta({ id: 'a', projectName: 'alpha' }),
+      makeMeta({ id: 'm', projectName: 'mu' }),
+    ]
+    const result = applySorting(items, 'alphabetical')
+    expect(result.map(r => r.id)).toEqual(['a', 'm', 'z'])
+  })
+
+  it('sorts by least-messages', () => {
+    const result = applySorting(ITEMS, 'least-messages')
+    expect(result[0].id).toBe('b') // 2 messages
+    expect(result[2].id).toBe('c') // 8 messages
+  })
+})
+
+describe('applyFilters — date range', () => {
+  it('returns all items when dateRange is "all"', () => {
+    const result = applyFilters(ITEMS, { dateRange: 'all' })
+    expect(result).toHaveLength(3)
+  })
+
+  it('filters by today — returns nothing for old fixtures', () => {
+    // ITEMS all have timestamps in Jan 2024; today is 2026+
+    const result = applyFilters(ITEMS, { dateRange: 'today' })
+    expect(result).toHaveLength(0)
+  })
+
+  it('filters by week — returns items from last 7 days', () => {
+    const recent = makeMeta({ id: 'recent', timestamp: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString() })
+    const old = makeMeta({ id: 'old', timestamp: '2024-01-01T00:00:00Z' })
+    const result = applyFilters([recent, old], { dateRange: 'week' })
+    expect(result.map(r => r.id)).toContain('recent')
+    expect(result.map(r => r.id)).not.toContain('old')
+  })
+
+  it('filters by month — returns items from last 30 days', () => {
+    const recent = makeMeta({ id: 'recent', timestamp: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString() })
+    const old = makeMeta({ id: 'old', timestamp: '2024-01-01T00:00:00Z' })
+    const result = applyFilters([recent, old], { dateRange: 'month' })
+    expect(result.map(r => r.id)).toContain('recent')
+    expect(result.map(r => r.id)).not.toContain('old')
+  })
+})
+
+describe('applyFilters — AND composition', () => {
+  it('composes project filter AND date range (both applied)', () => {
+    const recentA = makeMeta({
+      id: 'recentA',
+      projectPath: '/proj/a',
+      projectName: 'proj/a',
+      timestamp: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    })
+    const oldA = makeMeta({
+      id: 'oldA',
+      projectPath: '/proj/a',
+      projectName: 'proj/a',
+      timestamp: '2024-01-01T00:00:00Z',
+    })
+    const recentB = makeMeta({
+      id: 'recentB',
+      projectPath: '/proj/b',
+      projectName: 'proj/b',
+      timestamp: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    })
+    const result = applyFilters([recentA, oldA, recentB], { project: '/proj/a', dateRange: 'week' })
+    expect(result.map(r => r.id)).toEqual(['recentA'])
+  })
 })

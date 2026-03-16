@@ -5,8 +5,15 @@ import { ConversationTreeProvider, ConversationItem, PathSegmentItem } from './p
 import { ConversationPanel } from './webview/ConversationPanel'
 import { ConversationListPanel } from './webview/ConversationListPanel'
 import type { SessionInfo } from './webview/listProtocol'
+import type { SortOption, DateRangeOption } from './core/types'
 
 let historyService: HistoryService | undefined
+
+// globalState keys
+const KEY_SORT_ORDER = 'claudeHistory.sortOrder'
+const KEY_PROJECT_FILTER = 'claudeHistory.projectFilter'
+const KEY_DATE_RANGE = 'claudeHistory.dateRange'
+const KEY_SEARCH_QUERY = 'claudeHistory.searchQuery'
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const outputChannel = vscode.window.createOutputChannel('Claude History')
@@ -15,13 +22,44 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   historyService = new HistoryService(context, outputChannel)
   const treeProvider = new ConversationTreeProvider(historyService)
 
+  // Restore persisted preferences before first render
+  const savedSort = context.globalState.get<SortOption>(KEY_SORT_ORDER, 'recent')
+  const savedProject = context.globalState.get<string | undefined>(KEY_PROJECT_FILTER, undefined)
+  const savedDateRange = context.globalState.get<DateRangeOption>(KEY_DATE_RANGE, 'all')
+  const savedSearch = context.globalState.get<string>(KEY_SEARCH_QUERY, '')
+
+  treeProvider.setSortOrder(savedSort)
+  treeProvider.setProjectFilter(savedProject)
+  treeProvider.setDateRange(savedDateRange)
+  if (savedSearch) {
+    treeProvider.setSearchQuery(savedSearch)
+    vscode.commands.executeCommand('setContext', 'claudeHistorySearchActive', true)
+  }
+  if (savedProject) {
+    vscode.commands.executeCommand('setContext', 'claudeHistoryProjectFilterActive', true)
+  }
+
+  // Active search query (in-memory, also persisted)
+  let activeSearchQuery = savedSearch
+
   const treeView = vscode.window.createTreeView('claudeHistoryView', {
     treeDataProvider: treeProvider,
     showCollapseAll: true,
   })
   context.subscriptions.push(treeView)
 
-  // Initialize index in background
+  function updateTreeDescription(): void {
+    const { total, filtered } = treeProvider.getConversationCounts()
+    if (total === 0) {
+      treeView.description = ''
+    } else if (filtered < total) {
+      treeView.description = `${filtered} of ${total} conversations`
+    } else {
+      treeView.description = `${total} conversations`
+    }
+  }
+
+  // Initialize index in background — tree refreshes after each project directory is scanned
   vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Window,
@@ -29,8 +67,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       cancellable: false,
     },
     async () => {
-      await historyService!.initialize()
-      treeProvider.refresh()
+      await historyService!.initialize(() => {
+        treeProvider.refresh()
+        updateTreeDescription()
+      })
     }
   )
 
@@ -67,10 +107,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const query = await vscode.window.showInputBox({
         placeHolder: 'Search conversations...',
         prompt: 'Enter search query',
+        value: activeSearchQuery,
       })
       if (query === undefined) return
+      activeSearchQuery = query
       treeProvider.setSearchQuery(query)
       treeProvider.refresh()
+      updateTreeDescription()
+      await context.globalState.update(KEY_SEARCH_QUERY, query)
+      vscode.commands.executeCommand('setContext', 'claudeHistorySearchActive', query.length > 0)
+      // Notify open panels of query change
+      for (const panel of ConversationPanel.panels.values()) {
+        panel.sendHighlightQuery(query)
+      }
+    })
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('claudeHistory.clearSearch', async () => {
+      activeSearchQuery = ''
+      treeProvider.setSearchQuery('')
+      treeProvider.refresh()
+      updateTreeDescription()
+      await context.globalState.update(KEY_SEARCH_QUERY, '')
+      vscode.commands.executeCommand('setContext', 'claudeHistorySearchActive', false)
+      for (const panel of ConversationPanel.panels.values()) {
+        panel.sendHighlightQuery('')
+      }
     })
   )
 
@@ -80,10 +143,118 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Window, title: 'Claude History: Refreshing...' },
         async () => {
-          await historyService!.rebuild()
-          treeProvider.refresh()
+          await historyService!.rebuild(() => {
+            treeProvider.refresh()
+            updateTreeDescription()
+          })
         }
       )
+    })
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('claudeHistory.sortConversations', async () => {
+      const options: Array<{ label: string; value: SortOption; description?: string }> = [
+        { label: '$(clock) Most Recent', value: 'recent', description: 'Newest first' },
+        { label: '$(history) Oldest First', value: 'oldest', description: 'Oldest first' },
+        { label: '$(comment-discussion) Most Messages', value: 'most-messages', description: 'Most messages first' },
+        { label: '$(sort-precedence) Alphabetical', value: 'alphabetical', description: 'A–Z by project name' },
+      ]
+      const currentSort = context.globalState.get<SortOption>(KEY_SORT_ORDER, 'recent')
+      const picked = await vscode.window.showQuickPick(
+        options.map(o => ({
+          ...o,
+          picked: o.value === currentSort,
+        })),
+        { placeHolder: 'Sort conversations by...', title: 'Sort Conversations' },
+      )
+      if (!picked) return
+      treeProvider.setSortOrder(picked.value)
+      treeProvider.refresh()
+      updateTreeDescription()
+      await context.globalState.update(KEY_SORT_ORDER, picked.value)
+    })
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('claudeHistory.filterByProject', async () => {
+      if (!historyService) return
+      const projects = historyService.getProjects()
+      const currentFilter = context.globalState.get<string | undefined>(KEY_PROJECT_FILTER, undefined)
+      const items: Array<{ label: string; value: string | undefined; description?: string }> = [
+        { label: '$(list-unordered) All Projects', value: undefined },
+        ...projects.map(p => ({
+          label: `$(folder) ${p.split('/').pop() ?? p}`,
+          value: p,
+          description: p,
+          picked: p === currentFilter,
+        })),
+      ]
+      const picked = await vscode.window.showQuickPick(items, {
+        placeHolder: 'Filter by project...',
+        title: 'Filter by Project',
+      })
+      if (picked === undefined) return
+      const newFilter = picked.value
+      treeProvider.setProjectFilter(newFilter)
+      treeProvider.refresh()
+      updateTreeDescription()
+      await context.globalState.update(KEY_PROJECT_FILTER, newFilter)
+      vscode.commands.executeCommand('setContext', 'claudeHistoryProjectFilterActive', newFilter !== undefined)
+    })
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('claudeHistory.clearProjectFilter', async () => {
+      treeProvider.setProjectFilter(undefined)
+      treeProvider.refresh()
+      updateTreeDescription()
+      await context.globalState.update(KEY_PROJECT_FILTER, undefined)
+      vscode.commands.executeCommand('setContext', 'claudeHistoryProjectFilterActive', false)
+    })
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('claudeHistory.filterByDate', async () => {
+      const currentRange = context.globalState.get<DateRangeOption>(KEY_DATE_RANGE, 'all')
+      const options: Array<{ label: string; value: DateRangeOption; description?: string }> = [
+        { label: '$(list-unordered) All Time', value: 'all' },
+        { label: '$(calendar) Today', value: 'today', description: 'Conversations from today' },
+        { label: '$(calendar) Last 7 Days', value: 'week', description: 'Conversations from the past week' },
+        { label: '$(calendar) Last 30 Days', value: 'month', description: 'Conversations from the past month' },
+      ]
+      const picked = await vscode.window.showQuickPick(
+        options.map(o => ({ ...o, picked: o.value === currentRange })),
+        { placeHolder: 'Filter by date range...', title: 'Filter by Date' },
+      )
+      if (!picked) return
+      treeProvider.setDateRange(picked.value)
+      treeProvider.refresh()
+      updateTreeDescription()
+      await context.globalState.update(KEY_DATE_RANGE, picked.value)
+    })
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('claudeHistory.clearAllFilters', async () => {
+      activeSearchQuery = ''
+      treeProvider.setSearchQuery('')
+      treeProvider.setProjectFilter(undefined)
+      treeProvider.setDateRange('all')
+      treeProvider.setSortOrder('recent')
+      treeProvider.refresh()
+      updateTreeDescription()
+      await Promise.all([
+        context.globalState.update(KEY_SEARCH_QUERY, ''),
+        context.globalState.update(KEY_PROJECT_FILTER, undefined),
+        context.globalState.update(KEY_DATE_RANGE, 'all'),
+        context.globalState.update(KEY_SORT_ORDER, 'recent'),
+      ])
+      vscode.commands.executeCommand('setContext', 'claudeHistorySearchActive', false)
+      vscode.commands.executeCommand('setContext', 'claudeHistoryProjectFilterActive', false)
+      for (const panel of ConversationPanel.panels.values()) {
+        panel.sendHighlightQuery('')
+      }
     })
   )
 
@@ -96,7 +267,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.window.showErrorMessage('Conversation not found')
         return
       }
-      ConversationPanel.openConversation(context, conversation)
+      await ConversationPanel.openConversation(context, conversation)
+      if (activeSearchQuery) {
+        const panel = ConversationPanel.panels.get(conversation.id)
+        panel?.sendHighlightQuery(activeSearchQuery)
+      }
     })
   )
 
@@ -110,6 +285,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       treeProvider.setProjectFilter(workspacePath)
       treeProvider.refresh()
+      updateTreeDescription()
+      await context.globalState.update(KEY_PROJECT_FILTER, workspacePath)
+      vscode.commands.executeCommand('setContext', 'claudeHistoryProjectFilterActive', true)
     })
   )
 
@@ -139,6 +317,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.commands.registerCommand(
       'claudeHistory.openFolder',
+      async (item: PathSegmentItem | string) => {
+        if (!historyService) return
+        const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item
+        await ConversationListPanel.openFolder(
+          context,
+          folderPath,
+          historyService,
+          startSession,
+          focusSession,
+        )
+      },
+    ),
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'claudeHistory.openLeafFolder',
       async (item: PathSegmentItem | string) => {
         if (!historyService) return
         const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item

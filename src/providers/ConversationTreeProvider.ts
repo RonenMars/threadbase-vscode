@@ -1,6 +1,7 @@
 import * as vscode from 'vscode'
 import type { HistoryService } from '../services/HistoryService'
-import type { ConversationMeta } from '../core/types'
+import type { ConversationMeta, SortOption, DateRangeOption } from '../core/types'
+import { applyFilters } from '../core/filters'
 
 // ─── File path tree (mirrors Electron ResultsList tree mode) ─────────
 
@@ -96,20 +97,45 @@ export class PathSegmentItem extends vscode.TreeItem {
     public readonly node: FileTreeNode,
     public readonly depth: number = 0,
   ) {
-    // Root-level nodes start expanded; deeper nodes start collapsed
-    const state = depth === 0
-      ? vscode.TreeItemCollapsibleState.Expanded
-      : vscode.TreeItemCollapsibleState.Collapsed
+    // Leaf nodes (conversations only, no children) are non-expandable; others expand/collapse by depth
+    const isLeaf = node.conversations.length > 0 && node.children.size === 0
+    const state = isLeaf
+      ? vscode.TreeItemCollapsibleState.None
+      : depth === 0
+        ? vscode.TreeItemCollapsibleState.Expanded
+        : vscode.TreeItemCollapsibleState.Collapsed
     super(node.name, state)
 
-    this.description = String(node.totalConversations)
+    this.description = `[${node.totalConversations}]`
     this.tooltip = node.fullPath
-    this.iconPath = new vscode.ThemeIcon('folder')
-    this.contextValue = node.conversations.length > 0 ? 'pathSegmentWithConversations' : 'pathSegment'
+
+    if (isLeaf) {
+      this.iconPath = new vscode.ThemeIcon('comment-discussion', new vscode.ThemeColor('terminal.ansiGreen'))
+      this.contextValue = 'pathSegmentLeaf'
+      this.command = {
+        command: 'claudeHistory.openLeafFolder',
+        title: 'Open Folder History',
+        arguments: [this],
+      }
+    } else if (node.conversations.length > 0) {
+      this.iconPath = new vscode.ThemeIcon('folder')
+      this.contextValue = 'pathSegmentWithConversations'
+    } else {
+      this.iconPath = new vscode.ThemeIcon('folder')
+      this.contextValue = 'pathSegment'
+    }
   }
 }
 
-export type TreeNode = ConversationItem | PathSegmentItem
+export class PlaceholderItem extends vscode.TreeItem {
+  constructor(label: string, icon: string) {
+    super(label, vscode.TreeItemCollapsibleState.None)
+    this.iconPath = new vscode.ThemeIcon(icon)
+    this.contextValue = 'placeholder'
+  }
+}
+
+export type TreeNode = ConversationItem | PathSegmentItem | PlaceholderItem
 
 // ─── Provider ─────────────────────────────────────────────────────────
 
@@ -119,11 +145,20 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
   private searchQuery = ''
   private projectFilter: string | undefined
+  private sortOrder: SortOption = 'recent'
+  private dateRange: DateRangeOption = 'all'
+  private _loading = false
+  private _totalCount = 0
+  private _filteredCount = 0
 
   constructor(private readonly service: HistoryService) {}
 
   refresh(): void {
     this._onDidChangeTreeData.fire()
+  }
+
+  setLoading(loading: boolean): void {
+    this._loading = loading
   }
 
   setSearchQuery(query: string): void {
@@ -134,15 +169,25 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
     this.projectFilter = projectPath
   }
 
+  setSortOrder(order: SortOption): void {
+    this.sortOrder = order
+  }
+
+  setDateRange(range: DateRangeOption): void {
+    this.dateRange = range
+  }
+
+  getConversationCounts(): { total: number; filtered: number } {
+    return { total: this._totalCount, filtered: this._filteredCount }
+  }
+
   getTreeItem(element: TreeNode): vscode.TreeItem {
     return element
   }
 
   async getChildren(element?: TreeNode): Promise<TreeNode[]> {
-    if (!this.service.isInitialized()) {
-      const loading = new vscode.TreeItem('Loading...')
-      loading.iconPath = new vscode.ThemeIcon('loading~spin')
-      return [loading as TreeNode]
+    if (!this.service.isInitialized() || this._loading) {
+      return [new PlaceholderItem('Loading conversations...', 'loading~spin')]
     }
 
     // Children of a path segment — sub-folders only
@@ -168,6 +213,9 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
         const matchingMeta = results
           .map(r => allMeta.find(m => m.id === r.id))
           .filter((m): m is ConversationMeta => m !== undefined)
+        if (matchingMeta.length === 0) {
+          return [new PlaceholderItem(`No results for "${this.searchQuery}"`, 'search')]
+        }
         const tree = compactTree(buildFileTree(matchingMeta))
         return Array.from(tree.children.values())
           .sort((a, b) => b.totalConversations - a.totalConversations)
@@ -175,7 +223,16 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
       }
 
       // Normal: build compacted file-path tree
-      const allMeta = await this.service.getAllMeta(this.projectFilter)
+      const rawMeta = await this.service.getAllMeta(this.projectFilter)
+      this._totalCount = rawMeta.length
+      const allMeta = applyFilters(rawMeta, {
+        dateRange: this.dateRange,
+        sortBy: this.sortOrder,
+      })
+      this._filteredCount = allMeta.length
+      if (allMeta.length === 0) {
+        return [new PlaceholderItem('No conversations found', 'info')]
+      }
       const tree = compactTree(buildFileTree(allMeta))
 
       return Array.from(tree.children.values())
