@@ -4,12 +4,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('vscode', () => ({
   EventEmitter: class {
     private _handler: (() => void) | null = null
-    event = (handler: () => void) => {
+    event(handler: () => void) {
       this._handler = handler
       return { dispose: () => {} }
     }
-    fire = () => this._handler?.()
-    dispose = () => {}
+    fire() {
+      this._handler?.()
+    }
+    dispose() {}
   },
   workspace: {
     getConfiguration: vi.fn().mockReturnValue({
@@ -23,7 +25,7 @@ vi.mock('vscode', () => ({
 
 // Mock the providers
 vi.mock('../core/providers/claude', () => ({
-  ClaudeProvider: vi.fn().mockImplementation(function () {
+  ClaudeProvider: vi.fn().mockImplementation(function (this: any) {
     this.id = 'claude'
     this.displayName = 'Claude Code'
     this.scanSessions = vi.fn().mockResolvedValue([])
@@ -34,7 +36,7 @@ vi.mock('../core/providers/claude', () => ({
 }))
 
 vi.mock('../core/providers/codex', () => ({
-  CodexProvider: vi.fn().mockImplementation(function () {
+  CodexProvider: vi.fn().mockImplementation(function (this: any) {
     this.id = 'codex'
     this.displayName = 'Codex CLI'
     this.scanSessions = vi.fn().mockResolvedValue([
