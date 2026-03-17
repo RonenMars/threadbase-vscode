@@ -116,10 +116,12 @@ export class CodexProvider implements AssistantProvider {
 
       if (parsed.type === "session_meta") {
         if (current) sessions.push(current);
+        // Real Codex format wraps fields in payload; old/test format uses top-level fields
+        const meta = parsed.payload ?? parsed;
         current = {
-          id: parsed.id ?? "",
-          cwd: parsed.cwd ?? "",
-          model: parsed.model,
+          id: meta.id ?? "",
+          cwd: meta.cwd ?? "",
+          model: meta.model ?? meta.model_provider,
           messageCount: 0,
           messages: [],
           lastAssistantIdx: -1,
@@ -129,37 +131,50 @@ export class CodexProvider implements AssistantProvider {
 
       if (!current) continue;
 
-      if (
-        parsed.type === "event_msg" &&
-        parsed.event?.type === "human" &&
-        parsed.event?.message?.content
-      ) {
-        const content: string = parsed.event.message.content;
-        if (!current.title) {
-          current.title = content.slice(0, TITLE_MAX);
+      if (parsed.type === "event_msg") {
+        // Real format: payload.type === "user_message", content in payload.message (string)
+        // Old/test format: event.type === "human", content in event.message.content
+        let content: string | undefined;
+        if (parsed.payload?.type === "user_message" && typeof parsed.payload.message === "string") {
+          content = parsed.payload.message;
+        } else if (parsed.event?.type === "human" && parsed.event?.message?.content) {
+          content = parsed.event.message.content;
         }
-        current.messageCount++;
-        if (includeMessages) {
-          current.messages.push({ role: "user", content });
-          current.lastAssistantIdx = -1;
+        if (content) {
+          if (!current.title) {
+            current.title = content.slice(0, TITLE_MAX);
+          }
+          current.messageCount++;
+          if (includeMessages) {
+            current.messages.push({ role: "user", content });
+            current.lastAssistantIdx = -1;
+          }
         }
         continue;
       }
 
-      if (
-        parsed.type === "response_item" &&
-        parsed.item?.type === "message" &&
-        Array.isArray(parsed.item?.content)
-      ) {
-        const texts: string[] = parsed.item.content
-          .filter((c: any) => c.text)
-          .map((c: any) => c.text as string);
-        const content = texts.join("");
-        current.messageCount++;
-        if (includeMessages) {
-          const msg: ProviderMessage = { role: "assistant", content };
-          current.messages.push(msg);
-          current.lastAssistantIdx = current.messages.length - 1;
+      if (parsed.type === "response_item") {
+        // Real format: payload.type === "message" && payload.role === "assistant"
+        // Old/test format: item.type === "message" (no role check)
+        const isNewAssistant =
+          parsed.payload?.type === "message" &&
+          parsed.payload?.role === "assistant" &&
+          Array.isArray(parsed.payload?.content);
+        const isOldFormat =
+          parsed.item?.type === "message" &&
+          Array.isArray(parsed.item?.content);
+        if (isNewAssistant || isOldFormat) {
+          const contentArr: any[] = isNewAssistant ? parsed.payload.content : parsed.item.content;
+          const texts: string[] = contentArr
+            .filter((c: any) => c.text)
+            .map((c: any) => c.text as string);
+          const content = texts.join("");
+          current.messageCount++;
+          if (includeMessages) {
+            const msg: ProviderMessage = { role: "assistant", content };
+            current.messages.push(msg);
+            current.lastAssistantIdx = current.messages.length - 1;
+          }
         }
         continue;
       }

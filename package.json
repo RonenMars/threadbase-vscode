@@ -74,6 +74,14 @@
         }
       },
       {
+        "command": "claudeHistory.openFolderChildrenOnly",
+        "title": "Claude History: Open Folder (children only)",
+        "icon": {
+          "light": "icons/comment-discussion-gray-light.svg",
+          "dark": "icons/comment-discussion-gray-dark.svg"
+        }
+      },
+      {
         "command": "claudeHistory.clearSearch",
         "title": "Claude History: Clear Search",
         "icon": {
@@ -172,11 +180,6 @@
         {
           "command": "claudeHistory.openFolder",
           "when": "view == claudeHistoryView && viewItem == pathSegmentWithConversations",
-          "group": "inline"
-        },
-        {
-          "command": "claudeHistory.openLeafFolder",
-          "when": "view == claudeHistoryView && viewItem == pathSegmentLeaf",
           "group": "inline"
         }
       ]

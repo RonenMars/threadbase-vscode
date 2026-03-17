@@ -44,6 +44,8 @@ export default function App() {
   const [focusedTerminalId, setFocusedTerminalId] = useState<number | null>(null)
   const [sortBy, setSortBy] = useState<SortOption>('recent')
   const [dateRange, setDateRange] = useState<DateRangeOption>('all')
+  const [lockFilters, setLockFilters] = useState(false)
+  const lockFiltersRef = useRef(false)
   const [prefsLoaded, setPrefsLoaded] = useState(false)
 
   useEffect(() => {
@@ -53,11 +55,19 @@ export default function App() {
         case 'loadPreferences':
           setSortBy(msg.sortBy)
           setDateRange(msg.dateRange)
+          lockFiltersRef.current = msg.lockFilters
+          setLockFilters(msg.lockFilters)
           setPrefsLoaded(true)
           break
         case 'loadFolder':
           setFolderPath(msg.folderPath)
           setConversations(msg.conversations)
+          break
+        case 'reveal':
+          if (!lockFiltersRef.current) {
+            setSortBy('recent')
+            setDateRange('all')
+          }
           break
         case 'sessionOpened':
           setSessions(prev => [
@@ -80,13 +90,18 @@ export default function App() {
 
   useEffect(() => {
     if (!prefsLoaded) return
-    postMessage({ type: 'setPreferences', sortBy, dateRange })
-  }, [sortBy, dateRange, prefsLoaded])
+    postMessage({ type: 'setPreferences', sortBy, dateRange, lockFilters })
+  }, [sortBy, dateRange, lockFilters, prefsLoaded])
 
   const filtered = useMemo(
     () => applyFilters(conversations, { sortBy, dateRange }),
     [conversations, sortBy, dateRange],
   )
+
+  const handleLockChange = (v: boolean) => {
+    lockFiltersRef.current = v
+    setLockFilters(v)
+  }
 
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
@@ -133,7 +148,7 @@ export default function App() {
         )}
       </div>
 
-      <FilterBar sortBy={sortBy} dateRange={dateRange} onSortChange={setSortBy} onDateRangeChange={setDateRange} />
+      <FilterBar sortBy={sortBy} dateRange={dateRange} onSortChange={setSortBy} onDateRangeChange={setDateRange} lockFilters={lockFilters} onLockChange={handleLockChange} />
 
       <ErrorBoundary>
         {filtered.length === 0 ? (

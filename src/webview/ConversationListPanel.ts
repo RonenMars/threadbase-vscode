@@ -27,10 +27,11 @@ export class ConversationListPanel {
       async (message: ListWebviewMessage) => {
         switch (message.type) {
           case 'ready': {
-            const prefs = this.context.globalState.get<{ sortBy?: SortOption; dateRange?: DateRangeOption }>('listPreferences', {})
-            this.panel.webview.postMessage({ type: 'loadPreferences', sortBy: prefs.sortBy ?? 'recent', dateRange: prefs.dateRange ?? 'all' })
+            const prefs = this.context.globalState.get<{ sortBy?: SortOption; dateRange?: DateRangeOption; lockFilters?: boolean }>('listPreferences', {})
+            this.panel.webview.postMessage({ type: 'loadPreferences', sortBy: prefs.sortBy ?? 'recent', dateRange: prefs.dateRange ?? 'all', lockFilters: prefs.lockFilters ?? false })
             const all = await this.service.getAllMeta()
-            const conversations = all.filter(m => m.projectPath === this.folderPath)
+            const normalizedFolder = this.folderPath.replace(/\/$/, '')
+            const conversations = all.filter(m => m.projectPath.replace(/\/$/, '') === normalizedFolder)
             const msg: ListExtensionMessage = {
               type: 'loadFolder',
               folderPath: this.folderPath,
@@ -53,7 +54,7 @@ export class ConversationListPanel {
             this.onStartSession(message.folderPath)
             break
           case 'setPreferences': {
-            await this.context.globalState.update('listPreferences', { sortBy: message.sortBy, dateRange: message.dateRange })
+            await this.context.globalState.update('listPreferences', { sortBy: message.sortBy, dateRange: message.dateRange, lockFilters: message.lockFilters })
             break
           }
         }
@@ -73,6 +74,7 @@ export class ConversationListPanel {
     const existing = ConversationListPanel.panels.get(folderPath)
     if (existing) {
       existing.panel.reveal(vscode.ViewColumn.One)
+      existing.panel.webview.postMessage({ type: 'reveal' })
       return existing
     }
 

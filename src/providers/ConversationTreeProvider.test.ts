@@ -35,6 +35,7 @@ vi.mock('vscode', () => ({
 import {
   ConversationTreeProvider,
   ProviderGroupItem,
+  ProviderPathSegmentItem,
   ProviderSessionItem,
   PathSegmentItem,
 } from './ConversationTreeProvider'
@@ -93,16 +94,21 @@ describe('ConversationTreeProvider', () => {
   })
 
   describe('getChildren(ProviderGroupItem)', () => {
-    it('returns ProviderSessionItem array from getProviderSessions', async () => {
+    it('returns ProviderPathSegmentItem tree from getProviderSessions', async () => {
       const sessions = [makeCodexSession('cx-1'), makeCodexSession('cx-2')]
       const service = makeService(sessions)
       const provider = new ConversationTreeProvider(service as any)
       const group = new ProviderGroupItem('codex', 'Codex CLI')
 
+      // Both sessions share /project → one folder node at root
       const children = await provider.getChildren(group)
-      expect(children).toHaveLength(2)
-      expect(children[0]).toBeInstanceOf(ProviderSessionItem)
-      expect((children[0] as ProviderSessionItem).label).toBe('Session cx-1')
+      expect(children).toHaveLength(1)
+      expect(children[0]).toBeInstanceOf(ProviderPathSegmentItem)
+
+      // Expanding the folder reveals both sessions
+      const folderChildren = await provider.getChildren(children[0] as ProviderPathSegmentItem)
+      expect(folderChildren).toHaveLength(2)
+      expect(folderChildren[0]).toBeInstanceOf(ProviderSessionItem)
     })
   })
 })

@@ -10,7 +10,8 @@ export interface SessionInfo {
 // Extension Host → List Webview
 export type ListExtensionMessage =
   | { type: 'loadFolder'; folderPath: string; conversations: ConversationMeta[] }
-  | { type: 'loadPreferences'; sortBy: SortOption; dateRange: DateRangeOption }
+  | { type: 'loadPreferences'; sortBy: SortOption; dateRange: DateRangeOption; lockFilters: boolean }
+  | { type: 'reveal' }
   | { type: 'sessionOpened'; session: SessionInfo }
   | { type: 'sessionClosed'; terminalId: number }
   | { type: 'sessionFocused'; terminalId: number }
@@ -21,4 +22,4 @@ export type ListWebviewMessage =
   | { type: 'openConversation'; id: string }
   | { type: 'focusSession'; terminalId: number }
   | { type: 'startSession'; folderPath: string }
-  | { type: 'setPreferences'; sortBy: SortOption; dateRange: DateRangeOption }
+  | { type: 'setPreferences'; sortBy: SortOption; dateRange: DateRangeOption; lockFilters: boolean }

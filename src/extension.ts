@@ -354,6 +354,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       async (item: PathSegmentItem | string) => {
         if (!historyService) return
         const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item
+        if (!folderPath) return
         await ConversationListPanel.openFolder(
           context,
           folderPath,
@@ -371,6 +372,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       async (item: PathSegmentItem | string) => {
         if (!historyService) return
         const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item
+        if (!folderPath) return
+        await ConversationListPanel.openFolder(
+          context,
+          folderPath,
+          historyService,
+          startSession,
+          focusSession,
+        )
+      },
+    ),
+  )
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'claudeHistory.openFolderChildrenOnly',
+      async (item: PathSegmentItem | string) => {
+        if (!historyService) return
+        const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item
+        if (!folderPath) return
         await ConversationListPanel.openFolder(
           context,
           folderPath,

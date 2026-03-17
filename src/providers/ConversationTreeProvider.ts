@@ -73,6 +73,73 @@ function compactTree(node: FileTreeNode): FileTreeNode {
   return node
 }
 
+// ─── Provider session path tree ───────────────────────────────────────
+
+interface ProviderTreeNode {
+  name: string
+  fullPath: string
+  children: Map<string, ProviderTreeNode>
+  sessions: ProviderSession[]
+  totalSessions: number
+}
+
+function buildProviderTree(sessions: ProviderSession[]): ProviderTreeNode {
+  const root: ProviderTreeNode = {
+    name: '',
+    fullPath: '',
+    children: new Map(),
+    sessions: [],
+    totalSessions: 0,
+  }
+
+  for (const session of sessions) {
+    const parts = session.projectPath.split('/').filter(Boolean)
+    let current = root
+    let pathSoFar = ''
+    for (const part of parts) {
+      pathSoFar += '/' + part
+      if (!current.children.has(part)) {
+        current.children.set(part, {
+          name: part,
+          fullPath: pathSoFar,
+          children: new Map(),
+          sessions: [],
+          totalSessions: 0,
+        })
+      }
+      current = current.children.get(part)!
+    }
+    current.sessions.push(session)
+  }
+
+  function count(node: ProviderTreeNode): number {
+    let total = node.sessions.length
+    for (const child of node.children.values()) total += count(child)
+    node.totalSessions = total
+    return total
+  }
+  count(root)
+  return root
+}
+
+function compactProviderTree(node: ProviderTreeNode): ProviderTreeNode {
+  const compacted = new Map<string, ProviderTreeNode>()
+  for (const [key, child] of node.children) {
+    compacted.set(key, compactProviderTree(child))
+  }
+  node.children = compacted
+
+  if (node.children.size === 1 && node.sessions.length === 0 && node.name !== '') {
+    const [, only] = Array.from(node.children.entries())[0]
+    node.name = node.name + '/' + only.name
+    node.fullPath = only.fullPath
+    node.children = only.children
+    node.sessions = only.sessions
+    node.totalSessions = only.totalSessions
+  }
+  return node
+}
+
 function nodeHasLive(node: FileTreeNode, liveIds: Set<string>): boolean {
   if (node.conversations.some(c => liveIds.has(c.id))) return true
   for (const child of node.children.values()) {
@@ -149,20 +216,51 @@ export class PlaceholderItem extends vscode.TreeItem {
   }
 }
 
+export class ClaudeGroupItem extends vscode.TreeItem {
+  constructor(state = vscode.TreeItemCollapsibleState.Expanded) {
+    super('Claude Code', state)
+    this.iconPath = new vscode.ThemeIcon('history')
+    this.contextValue = 'claudeGroup'
+  }
+}
+
 export class ProviderGroupItem extends vscode.TreeItem {
   constructor(
     public readonly providerId: string,
     displayName: string,
+    state = vscode.TreeItemCollapsibleState.Expanded,
   ) {
-    super(displayName, vscode.TreeItemCollapsibleState.Expanded)
+    super(displayName, state)
     this.iconPath = new vscode.ThemeIcon('terminal')
     this.contextValue = 'providerGroup'
   }
 }
 
+export class ProviderPathSegmentItem extends vscode.TreeItem {
+  constructor(
+    public readonly node: ProviderTreeNode,
+    public readonly depth: number = 0,
+  ) {
+    const isLeaf = node.sessions.length > 0 && node.children.size === 0
+    const state = isLeaf
+      ? vscode.TreeItemCollapsibleState.Collapsed
+      : depth === 0
+        ? vscode.TreeItemCollapsibleState.Expanded
+        : vscode.TreeItemCollapsibleState.Collapsed
+    super(node.name, state)
+    this.description = `[${node.totalSessions}]`
+    this.tooltip = node.fullPath
+    this.iconPath = new vscode.ThemeIcon('folder')
+    this.contextValue = isLeaf ? 'providerPathSegmentLeaf' : 'providerPathSegment'
+  }
+}
+
 export class ProviderSessionItem extends vscode.TreeItem {
   constructor(public readonly session: ProviderSession) {
-    super(session.title || session.id, vscode.TreeItemCollapsibleState.None)
+    const label = session.title
+      ? session.title.replace(/\s+/g, ' ').trim().slice(0, 50)
+      : session.id.slice(0, 8)
+    super(label, vscode.TreeItemCollapsibleState.None)
     this.description = formatTimeAgo(session.lastModified.toISOString()) + ` [${session.messageCount}]`
     this.tooltip = session.projectPath
     this.iconPath = new vscode.ThemeIcon('comment-discussion')
@@ -175,7 +273,7 @@ export class ProviderSessionItem extends vscode.TreeItem {
   }
 }
 
-export type TreeNode = ConversationItem | PathSegmentItem | PlaceholderItem | ProviderGroupItem | ProviderSessionItem
+export type TreeNode = ConversationItem | PathSegmentItem | PlaceholderItem | ClaudeGroupItem | ProviderGroupItem | ProviderPathSegmentItem | ProviderSessionItem
 
 // ─── Provider ─────────────────────────────────────────────────────────
 
@@ -283,17 +381,38 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
       return results
     }
 
-    // Codex CLI group children
-    if (element instanceof ProviderGroupItem) {
-      const sessions = await this.service.getProviderSessions({ providerIds: [element.providerId] })
-      return sessions.map(s => new ProviderSessionItem(s))
+    // Provider path segment children (folder tree for Codex etc.)
+    if (element instanceof ProviderPathSegmentItem) {
+      const results: TreeNode[] = []
+      // Sub-directories sorted by session count
+      const sortedFolders = Array.from(element.node.children.values())
+        .sort((a, b) => b.totalSessions - a.totalSessions)
+      for (const child of sortedFolders) {
+        results.push(new ProviderPathSegmentItem(child, element.depth + 1))
+      }
+      // Sessions at this level (leaf folders expand to show individual sessions)
+      const sortedSessions = [...element.node.sessions]
+        .sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime())
+      for (const session of sortedSessions) {
+        results.push(new ProviderSessionItem(session))
+      }
+      return results
     }
 
-    // Root level
-    if (!element) {
-      let claudeNodes: TreeNode[]
+    // Codex CLI group → build path tree
+    if (element instanceof ProviderGroupItem) {
+      const sessions = await this.service.getProviderSessions({ providerIds: [element.providerId] })
+      if (sessions.length === 0) {
+        return [new PlaceholderItem('No sessions found', 'info')]
+      }
+      const tree = compactProviderTree(buildProviderTree(sessions))
+      return Array.from(tree.children.values())
+        .sort((a, b) => b.totalSessions - a.totalSessions)
+        .map(node => new ProviderPathSegmentItem(node, 0))
+    }
 
-      // Search: build tree from matching conversations and return PathSegmentItems
+    // Claude Code group → build file-path tree (or search results)
+    if (element instanceof ClaudeGroupItem) {
       if (this.searchQuery) {
         const results = this.service.search(this.searchQuery, 100, this.projectFilter)
         const allMeta = await this.service.getAllMeta()
@@ -301,30 +420,10 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
           .map(r => allMeta.find(m => m.id === r.id))
           .filter((m): m is ConversationMeta => m !== undefined)
         if (matchingMeta.length === 0) {
-          claudeNodes = [new PlaceholderItem(`No results for "${this.searchQuery}"`, 'search')]
-        } else {
-          const tree = compactTree(buildFileTree(matchingMeta))
-          claudeNodes = Array.from(tree.children.values())
-            .sort((a, b) => b.totalConversations - a.totalConversations)
-            .map(node => {
-              const live = this._liveConversationIds.size > 0 && nodeHasLive(node, this._liveConversationIds)
-              return new PathSegmentItem(node, 0, live)
-            })
+          return [new PlaceholderItem(`No results for "${this.searchQuery}"`, 'search')]
         }
-      } else {
-        // Normal: build compacted file-path tree
-        const rawMeta = await this.service.getAllMeta(this.projectFilter)
-        this._totalCount = rawMeta.length
-        const allMeta = applyFilters(rawMeta, {
-          dateRange: this.dateRange,
-          sortBy: this.sortOrder,
-        })
-        this._filteredCount = allMeta.length
-        if (allMeta.length === 0 && !this.shouldShowCodex()) {
-          return [new PlaceholderItem('No conversations found', 'info')]
-        }
-        const tree = compactTree(buildFileTree(allMeta))
-        claudeNodes = Array.from(tree.children.values())
+        const tree = compactTree(buildFileTree(matchingMeta))
+        return Array.from(tree.children.values())
           .sort((a, b) => b.totalConversations - a.totalConversations)
           .map(node => {
             const live = this._liveConversationIds.size > 0 && nodeHasLive(node, this._liveConversationIds)
@@ -332,10 +431,36 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
           })
       }
 
-      if (this.shouldShowCodex()) {
-        claudeNodes.push(new ProviderGroupItem('codex', 'Codex CLI'))
+      const rawMeta = await this.service.getAllMeta(this.projectFilter)
+      this._totalCount = rawMeta.length
+      const allMeta = applyFilters(rawMeta, {
+        dateRange: this.dateRange,
+        sortBy: this.sortOrder,
+      })
+      this._filteredCount = allMeta.length
+      if (allMeta.length === 0) {
+        return [new PlaceholderItem('No conversations found', 'info')]
       }
-      return claudeNodes
+      const tree = compactTree(buildFileTree(allMeta))
+      return Array.from(tree.children.values())
+        .sort((a, b) => b.totalConversations - a.totalConversations)
+        .map(node => {
+          const live = this._liveConversationIds.size > 0 && nodeHasLive(node, this._liveConversationIds)
+          return new PathSegmentItem(node, 0, live)
+        })
+    }
+
+    // Root level — two top-level group nodes
+    if (!element) {
+      const showCodex = this.shouldShowCodex()
+      const state = showCodex
+        ? vscode.TreeItemCollapsibleState.Collapsed
+        : vscode.TreeItemCollapsibleState.Expanded
+      const roots: TreeNode[] = [new ClaudeGroupItem(state)]
+      if (showCodex) {
+        roots.push(new ProviderGroupItem('codex', 'Codex CLI', state))
+      }
+      return roots
     }
 
     return []
