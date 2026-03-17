@@ -113,4 +113,12 @@ describe('ProviderRegistry', () => {
       expect(providers.map(p => p.id)).toEqual(['a', 'b'])
     })
   })
+
+  describe('register', () => {
+    it('throws when a provider with the same id is registered twice', () => {
+      const registry = new ProviderRegistry()
+      registry.register(makeProvider('claude', []))
+      expect(() => registry.register(makeProvider('claude', []))).toThrow('Provider "claude" is already registered')
+    })
+  })
 })
