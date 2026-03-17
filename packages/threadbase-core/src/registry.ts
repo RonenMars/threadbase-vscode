@@ -9,6 +9,9 @@ export class ProviderRegistry {
   private providers: AssistantProvider[] = [];
 
   register(provider: AssistantProvider): void {
+    if (this.providers.some((p) => p.id === provider.id)) {
+      throw new Error(`Provider "${provider.id}" is already registered`);
+    }
     this.providers.push(provider);
   }
 

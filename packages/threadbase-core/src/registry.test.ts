@@ -50,6 +50,20 @@ describe('ProviderRegistry', () => {
       expect(result[0].id).toBe('cx1')
     })
 
+    it('returns empty array when registry has no providers', async () => {
+      const registry = new ProviderRegistry()
+      const result = await registry.getSessions()
+      expect(result).toEqual([])
+    })
+
+    it('returns empty array when filter matches no registered providers', async () => {
+      const registry = new ProviderRegistry()
+      registry.register(makeProvider('claude', [makeSession({ id: 'c1', provider: 'claude' })]))
+
+      const result = await registry.getSessions({ providerIds: ['nonexistent'] })
+      expect(result).toEqual([])
+    })
+
     it('continues with remaining providers when one throws', async () => {
       const registry = new ProviderRegistry()
       const broken: AssistantProvider = {
