@@ -27,6 +27,9 @@ Claude Code stores all conversations as JSONL files on disk, organized by projec
 - **Copy** — copy individual message content to clipboard
 - **Multi-profile support** — scan conversations across multiple Claude Code config directories (e.g. default + work)
 - **Refresh** — rebuild the index on demand after new conversations are created
+- **Multi-assistant support** — Codex CLI sessions appear in a separate tree section alongside Claude sessions; toggle providers via `claudeHistory.configureProviders`
+- **Codex auto-detection** — first-time notification when `~/.codex/sessions` is detected; one-click to enable
+- **Resume sessions** — `claudeHistory.resumeProviderSession` opens a terminal and runs the correct resume command for any provider (`claude --resume <id>` or `codex resume <id>`)
 
 ---
 
@@ -35,6 +38,12 @@ Claude Code stores all conversations as JSONL files on disk, organized by projec
 The extension is split into two runtimes that cannot share modules directly:
 
 ```
+packages/threadbase-core/   ← Private shared package (@threadbase/core)
+├── src/session.ts          ← ProviderSession, ProviderMessage interfaces
+├── src/provider.ts         ← AssistantProvider interface
+├── src/registry.ts         ← ProviderRegistry (Promise.allSettled fan-out + SessionFilter)
+└── src/index.ts            ← Re-exports all public symbols
+
 VS Code Extension Host (Node.js)
 ├── src/core/               ← Platform-agnostic domain logic (no Electron, no VS Code)
 │   ├── types.ts            ← All shared domain types
@@ -45,11 +54,14 @@ VS Code Extension Host (Node.js)
 │   ├── execFileNoThrow.ts  ← Safe child_process wrapper
 │   ├── profiles.ts         ← Profile config load/save (storageDir-parameterized)
 │   ├── filters.ts          ← applyFilters / applySorting with exhaustiveness guard
-│   └── export.ts           ← buildExportContent — format-agnostic export builder
+│   ├── export.ts           ← buildExportContent — format-agnostic export builder
+│   └── providers/
+│       ├── claude.ts       ← ClaudeProvider — wraps ConversationScanner; resume via `claude --resume <uuid>`
+│       └── codex.ts        ← CodexProvider — parses Codex CLI JSONL files; resume via `codex resume <id>`
 ├── src/services/
-│   └── HistoryService.ts   ← Orchestrates scanner + indexer; VS Code's single entry point to domain logic
+│   └── HistoryService.ts   ← Orchestrates scanner + indexer + ProviderRegistry; single VS Code entry point
 ├── src/providers/
-│   └── ConversationTreeProvider.ts  ← vscode.TreeDataProvider; groups conversations by project
+│   └── ConversationTreeProvider.ts  ← vscode.TreeDataProvider; Claude tree + Codex CLI section
 ├── src/webview/
 │   ├── protocol.ts         ← Typed bidirectional message contract (ExtensionMessage / WebviewMessage)
 │   └── ConversationPanel.ts ← vscode.WebviewPanel factory; singleton per conversation
@@ -153,6 +165,14 @@ The Content Security Policy restricts scripts to only those carrying the correct
 
 `SearchIndexer` uses FlexSearch's `Document` index (not the simpler `Index`) to support field-level indexing across `sessionName`, `projectName`, and `preview`. This allows searches to be scoped or ranked by field. The index is rebuilt from scratch on each `rebuild()` call; there is no persistence to disk (index rebuild from JSONL files is fast enough at typical conversation counts).
 
+### Provider abstraction (`packages/threadbase-core`)
+
+The `AssistantProvider` interface decouples the extension from any specific AI tool. Each provider implements `scanSessions()`, `loadSession()`, and `resumeCommand()`. `ProviderRegistry` fans out `getSessions()` to all registered providers using `Promise.allSettled` — a failing provider (disk error, missing directory) is silently skipped rather than aborting the whole scan.
+
+`threadbase-core` is a private npm package (`"private": true`) with no VS Code dependency. It is linked via `file:` in `package.json` and resolved by both `tsc` (via `paths` alias) and Vitest (via `resolve.alias`) without a build step.
+
+Claude sessions continue to flow through the existing `ConversationScanner`/`SearchIndexer` pipeline unchanged. The `ClaudeProvider` registered in `ProviderRegistry` is used only for the `resumeCommand` path; `getProviderSessions()` is for non-Claude providers (Codex, and future additions).
+
 ### Profiles
 
 Claude Code supports multiple config directories via `CLAUDE_CONFIG_DIR`. `src/core/profiles.ts` manages a `profiles.json` file in VS Code's `globalStorageUri` directory. On first run, a default profile pointing to `~/.claude` is created automatically. Additional profiles (e.g. for work accounts) can be added by editing `profiles.json` directly (UI is planned for a future stage).
@@ -224,6 +244,8 @@ npx tsc --noEmit --project tsconfig.webview.json  # webview
 | `claudeHistory.openWorkspace` | Claude History: Open Workspace Conversations | Filters the tree to the current workspace's conversations |
 | `claudeHistory.setSortOrder` | Claude History: Set Sort Order | QuickPick to change the tree sort order |
 | `claudeHistory.setDateRange` | Claude History: Set Date Range | QuickPick to change the date range filter |
+| `claudeHistory.resumeProviderSession` | Claude History: Resume Provider Session | Opens a terminal and runs the resume command for a session (`claude --resume` or `codex resume`) |
+| `claudeHistory.configureProviders` | Claude History: Configure Providers | Multi-select QuickPick to toggle which session providers are shown in the tree |
 
 All commands are also accessible from the activity bar sidebar panel's toolbar.
 
@@ -236,6 +258,8 @@ All commands are also accessible from the activity bar sidebar panel's toolbar.
 | `claudeHistory.defaultProfileId` | `string` | `"default"` | Profile ID used for scanning when no explicit profile is selected |
 | `claudeHistory.sortOrder` | `string` | `"recent"` | Conversation sort order: `recent`, `oldest`, `messages-desc`, `messages-asc`, `alpha` |
 | `claudeHistory.dateRange` | `string` | `"all"` | Date range filter: `all`, `today`, `week`, `month`, `year` |
+| `claudeHistory.enabledProviders` | `string[]` | `["claude"]` | Active session providers shown in the tree. Add `"codex"` to enable Codex CLI sessions |
+| `claudeHistory.codexSessionsPath` | `string` | `""` | Override path to the Codex CLI sessions directory. Leave empty to use the default (`~/.codex/sessions/`) |
 
 Profiles are managed via `profiles.json` in VS Code's global storage directory. To find this directory, run **Developer: Open Extension Storage** from the command palette after the extension has activated.
 
@@ -245,8 +269,12 @@ Profiles are managed via `profiles.json` in VS Code's global storage directory. 
 
 ```
 vscode-claude-code-manager/
+├── packages/
+│   └── threadbase-core/    ← Private shared package (@threadbase/core)
+│       └── src/            ← ProviderSession, AssistantProvider, ProviderRegistry
 ├── src/
 │   ├── core/               ← Platform-agnostic domain logic + tests
+│   │   └── providers/      ← ClaudeProvider, CodexProvider
 │   ├── services/           ← VS Code orchestration layer
 │   ├── providers/          ← VS Code TreeDataProvider
 │   ├── webview/            ← Panel factory + typed message protocol
