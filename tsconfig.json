@@ -5,13 +5,15 @@
     "moduleResolution": "node",
     "lib": ["ES2020"],
     "outDir": "out",
-    "rootDir": "src",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "sourceMap": true,
-    "declaration": true
+    "declaration": true,
+    "paths": {
+      "@threadbase/core": ["./packages/threadbase-core/src/index.ts"]
+    }
   },
-  "include": ["src/**/*"],
-  "exclude": ["src/webview-ui/**/*", "src/webview-ui-list/**/*", "node_modules", "out"]
+  "include": ["src/**/*", "packages/threadbase-core/src/**/*"],
+  "exclude": ["src/webview-ui/**/*", "src/webview-ui-list/**/*", "node_modules", "out", "packages/threadbase-core/dist"]
 }

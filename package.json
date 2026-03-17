@@ -171,6 +171,7 @@
     "vscode:prepublish": "node esbuild.js --production"
   },
   "dependencies": {
+    "@threadbase/core": "file:./packages/threadbase-core",
     "@tanstack/react-virtual": "^3.13.22",
     "flexsearch": "^0.8.212",
     "react": "^19.2.4",
