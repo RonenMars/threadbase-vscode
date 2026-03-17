@@ -2,6 +2,7 @@ import * as vscode from 'vscode'
 import type { HistoryService } from '../services/HistoryService'
 import type { ConversationMeta, SortOption, DateRangeOption } from '../core/types'
 import { applyFilters } from '../core/filters'
+import type { ProviderSession } from '@threadbase/core'
 
 // ─── File path tree (mirrors Electron ResultsList tree mode) ─────────
 
@@ -148,7 +149,33 @@ export class PlaceholderItem extends vscode.TreeItem {
   }
 }
 
-export type TreeNode = ConversationItem | PathSegmentItem | PlaceholderItem
+export class ProviderGroupItem extends vscode.TreeItem {
+  constructor(
+    public readonly providerId: string,
+    displayName: string,
+  ) {
+    super(displayName, vscode.TreeItemCollapsibleState.Expanded)
+    this.iconPath = new vscode.ThemeIcon('terminal')
+    this.contextValue = 'providerGroup'
+  }
+}
+
+export class ProviderSessionItem extends vscode.TreeItem {
+  constructor(public readonly session: ProviderSession) {
+    super(session.title || session.id, vscode.TreeItemCollapsibleState.None)
+    this.description = formatTimeAgo(session.lastModified.toISOString()) + ` [${session.messageCount}]`
+    this.tooltip = session.projectPath
+    this.iconPath = new vscode.ThemeIcon('comment-discussion')
+    this.contextValue = 'providerSession'
+    this.command = {
+      command: 'claudeHistory.resumeProviderSession',
+      title: 'Resume Session',
+      arguments: [session],
+    }
+  }
+}
+
+export type TreeNode = ConversationItem | PathSegmentItem | PlaceholderItem | ProviderGroupItem | ProviderSessionItem
 
 // ─── Provider ─────────────────────────────────────────────────────────
 
@@ -164,8 +191,22 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
   private _totalCount = 0
   private _filteredCount = 0
   private _liveConversationIds = new Set<string>()
+  private showCodex: boolean = false
+  private _providerSessionsDisposable: { dispose(): void } | undefined
 
-  constructor(private readonly service: HistoryService) {}
+  constructor(private readonly service: HistoryService) {
+    const enabled = vscode.workspace
+      .getConfiguration('claudeHistory')
+      .get<string[]>('enabledProviders', ['claude'])
+    this.showCodex = enabled.includes('codex')
+    this._providerSessionsDisposable = service.onDidChangeProviderSessions(() => {
+      const e = vscode.workspace
+        .getConfiguration('claudeHistory')
+        .get<string[]>('enabledProviders', ['claude'])
+      this.showCodex = e.includes('codex')
+      this._onDidChangeTreeData.fire()
+    })
+  }
 
   refresh(): void {
     this._onDidChangeTreeData.fire()
@@ -200,6 +241,24 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
     this._onDidChangeTreeData.fire()
   }
 
+  dispose(): void {
+    this._providerSessionsDisposable?.dispose()
+    this._onDidChangeTreeData.dispose()
+  }
+
+  private shouldShowCodex(): boolean {
+    if (!this.showCodex) return false
+    const enabled = vscode.workspace
+      .getConfiguration('claudeHistory')
+      .get<string[]>('enabledProviders', ['claude'])
+    return enabled.includes('codex')
+  }
+
+  setShowCodex(show: boolean): void {
+    this.showCodex = show
+    this._onDidChangeTreeData.fire()
+  }
+
   getTreeItem(element: TreeNode): vscode.TreeItem {
     return element
   }
@@ -224,8 +283,16 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
       return results
     }
 
+    // Codex CLI group children
+    if (element instanceof ProviderGroupItem) {
+      const sessions = await this.service.getProviderSessions({ providerIds: [element.providerId] })
+      return sessions.map(s => new ProviderSessionItem(s))
+    }
+
     // Root level
     if (!element) {
+      let claudeNodes: TreeNode[]
+
       // Search: build tree from matching conversations and return PathSegmentItems
       if (this.searchQuery) {
         const results = this.service.search(this.searchQuery, 100, this.projectFilter)
@@ -234,10 +301,30 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
           .map(r => allMeta.find(m => m.id === r.id))
           .filter((m): m is ConversationMeta => m !== undefined)
         if (matchingMeta.length === 0) {
-          return [new PlaceholderItem(`No results for "${this.searchQuery}"`, 'search')]
+          claudeNodes = [new PlaceholderItem(`No results for "${this.searchQuery}"`, 'search')]
+        } else {
+          const tree = compactTree(buildFileTree(matchingMeta))
+          claudeNodes = Array.from(tree.children.values())
+            .sort((a, b) => b.totalConversations - a.totalConversations)
+            .map(node => {
+              const live = this._liveConversationIds.size > 0 && nodeHasLive(node, this._liveConversationIds)
+              return new PathSegmentItem(node, 0, live)
+            })
         }
-        const tree = compactTree(buildFileTree(matchingMeta))
-        return Array.from(tree.children.values())
+      } else {
+        // Normal: build compacted file-path tree
+        const rawMeta = await this.service.getAllMeta(this.projectFilter)
+        this._totalCount = rawMeta.length
+        const allMeta = applyFilters(rawMeta, {
+          dateRange: this.dateRange,
+          sortBy: this.sortOrder,
+        })
+        this._filteredCount = allMeta.length
+        if (allMeta.length === 0 && !this.shouldShowCodex()) {
+          return [new PlaceholderItem('No conversations found', 'info')]
+        }
+        const tree = compactTree(buildFileTree(allMeta))
+        claudeNodes = Array.from(tree.children.values())
           .sort((a, b) => b.totalConversations - a.totalConversations)
           .map(node => {
             const live = this._liveConversationIds.size > 0 && nodeHasLive(node, this._liveConversationIds)
@@ -245,25 +332,10 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
           })
       }
 
-      // Normal: build compacted file-path tree
-      const rawMeta = await this.service.getAllMeta(this.projectFilter)
-      this._totalCount = rawMeta.length
-      const allMeta = applyFilters(rawMeta, {
-        dateRange: this.dateRange,
-        sortBy: this.sortOrder,
-      })
-      this._filteredCount = allMeta.length
-      if (allMeta.length === 0) {
-        return [new PlaceholderItem('No conversations found', 'info')]
+      if (this.shouldShowCodex()) {
+        claudeNodes.push(new ProviderGroupItem('codex', 'Codex CLI'))
       }
-      const tree = compactTree(buildFileTree(allMeta))
-
-      return Array.from(tree.children.values())
-        .sort((a, b) => b.totalConversations - a.totalConversations)
-        .map(node => {
-          const live = this._liveConversationIds.size > 0 && nodeHasLive(node, this._liveConversationIds)
-          return new PathSegmentItem(node, 0, live)
-        })
+      return claudeNodes
     }
 
     return []
