@@ -104,6 +104,14 @@
       {
         "command": "claudeHistory.clearAllFilters",
         "title": "Claude History: Clear All Filters"
+      },
+      {
+        "command": "claudeHistory.resumeProviderSession",
+        "title": "Claude History: Resume Provider Session"
+      },
+      {
+        "command": "claudeHistory.configureProviders",
+        "title": "Claude History: Configure Providers"
       }
     ],
     "configuration": {
@@ -113,6 +121,17 @@
           "type": "string",
           "default": "default",
           "description": "Default profile ID to use for scanning"
+        },
+        "claudeHistory.enabledProviders": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["claude"],
+          "description": "Active session providers. Available: claude, codex."
+        },
+        "claudeHistory.codexSessionsPath": {
+          "type": "string",
+          "default": "",
+          "description": "Override path to Codex CLI sessions directory. Leave empty to use default (~/.codex/sessions/)."
         }
       }
     },
