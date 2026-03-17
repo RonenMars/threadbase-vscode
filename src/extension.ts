@@ -75,38 +75,38 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   )
 
-  // Codex auto-detection notification (shown at most once)
-  ;(async () => {
-    const config = vscode.workspace.getConfiguration('claudeHistory')
-    const enabled = config.get<string[]>('enabledProviders', ['claude'])
-    if (enabled.includes('codex')) return
+    // Codex auto-detection notification (shown at most once)
+    ; (async () => {
+      const config = vscode.workspace.getConfiguration('claudeHistory')
+      const enabled = config.get<string[]>('enabledProviders', ['claude'])
+      if (enabled.includes('codex')) return
 
-    const shown = context.globalState.get<boolean>('threadbase.codexDetectionShown', false)
-    if (shown) return
+      const shown = context.globalState.get<boolean>('threadbase.codexDetectionShown', false)
+      if (shown) return
 
-    const { join } = require('path')
-    const { homedir } = require('os')
-    const { access } = require('fs/promises')
-    const codexPath = join(homedir(), '.codex', 'sessions')
-    try {
-      await access(codexPath)
-    } catch {
-      return // ~/.codex/sessions doesn't exist
-    }
+      const { join } = require('path')
+      const { homedir } = require('os')
+      const { access } = require('fs/promises')
+      const codexPath = join(homedir(), '.codex', 'sessions')
+      try {
+        await access(codexPath)
+      } catch {
+        return // ~/.codex/sessions doesn't exist
+      }
 
-    const choice = await vscode.window.showInformationMessage(
-      'Codex CLI sessions detected. Add to Threadbase session browser?',
-      'Enable',
-      'Not now'
-    )
-    // Update globalState regardless of choice (including ESC/undefined)
-    await context.globalState.update('threadbase.codexDetectionShown', true)
-    if (choice === 'Enable') {
-      const newEnabled = [...enabled, 'codex']
-      await config.update('enabledProviders', newEnabled, vscode.ConfigurationTarget.Global)
-      await historyService!.rebuild()
-    }
-  })()
+      const choice = await vscode.window.showInformationMessage(
+        'Codex CLI sessions detected. Add to Threadbase session browser?',
+        'Enable',
+        'Not now'
+      )
+      // Update globalState regardless of choice (including ESC/undefined)
+      await context.globalState.update('threadbase.codexDetectionShown', true)
+      if (choice === 'Enable') {
+        const newEnabled = [...enabled, 'codex']
+        await config.update('enabledProviders', newEnabled, vscode.ConfigurationTarget.Global)
+        await historyService!.rebuild()
+      }
+    })()
 
   const sessions = new Map<vscode.Terminal, SessionInfo>()
 
