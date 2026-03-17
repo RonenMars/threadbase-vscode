@@ -18,7 +18,7 @@ vi.mock('vscode', () => ({
   ThemeIcon: class { constructor(public id: string, public color?: any) {} },
   ThemeColor: class { constructor(public id: string) {} },
   EventEmitter: class {
-    event = vi.fn().mockReturnValue({ dispose: vi.fn() })
+    event = vi.fn()
     fire = vi.fn()
     dispose = vi.fn()
   },
