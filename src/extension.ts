@@ -389,6 +389,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const cmd = historyService!.getResumeCommand(session)
         if (!cmd) return
         const terminal = vscode.window.createTerminal('Session Resume')
+        context.subscriptions.push(terminal)
         terminal.show()
         terminal.sendText(cmd)
       }
