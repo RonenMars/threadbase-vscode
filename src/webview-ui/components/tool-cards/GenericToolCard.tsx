@@ -1,14 +1,22 @@
 import { memo, useState, useMemo, useCallback } from 'react'
 import type { GenericToolResult, TaskAgentToolResult, TaskCreateToolResult, TaskUpdateToolResult } from '../../types'
+import { CollapsibleJson } from './CollapsibleJson'
 
 export const GenericToolCard = memo(function GenericToolCard({ result }: { result: GenericToolResult }) {
   const [collapsed, setCollapsed] = useState(true)
   const [copied, setCopied] = useState(false)
+  const [isOutputJson, setIsOutputJson] = useState(true)
+
+  const hasInput = useMemo(
+    () => result.input != null && Object.keys(result.input).length > 0,
+    [result.input],
+  )
 
   const formatted = useMemo(() => {
     try {
       return JSON.stringify(result.data, null, 2)
     } catch {
+      setIsOutputJson(false)
       return String(result.data)
     }
   }, [result.data])
@@ -47,11 +55,28 @@ export const GenericToolCard = memo(function GenericToolCard({ result }: { resul
         </div>
       </div>
 
-      {!collapsed && (
+      {!collapsed && hasInput && (
+        <div className="border-x border-neutral-800 px-3 pt-2">
+          <CollapsibleJson
+            content={JSON.stringify(result.input)}
+            label="Input"
+          />
+        </div>
+      )}
+
+      {!collapsed && (isOutputJson ? (
+        <div className="border-x border-neutral-800 px-3 pt-2">
+          <CollapsibleJson
+            content={formatted}
+            label="Output"
+          />
+        </div>
+      ) : (
         <pre className="bg-neutral-950 border border-neutral-800 rounded-b-lg p-3 overflow-x-auto max-h-64 overflow-y-auto font-mono text-xs text-neutral-400">
           {formatted}
         </pre>
-      )}
+      ))
+      }
     </div>
   )
 })
@@ -67,11 +92,10 @@ export const TaskAgentCard = memo(function TaskAgentCard({ result }: { result: T
           <span className="text-neutral-300 text-xs">Sub-agent</span>
           <span className="text-neutral-500 text-[10px] font-mono">{result.agentId}</span>
         </div>
-        <span className={`text-[10px] px-1.5 py-0.5 rounded border ${
-          result.status === 'completed'
-            ? 'bg-green-900/40 text-green-400 border-green-700/40'
-            : 'bg-amber-900/40 text-amber-400 border-amber-700/40'
-        }`}>
+        <span className={`text-[10px] px-1.5 py-0.5 rounded border ${result.status === 'completed'
+          ? 'bg-green-900/40 text-green-400 border-green-700/40'
+          : 'bg-amber-900/40 text-amber-400 border-amber-700/40'
+          }`}>
           {result.status}
         </span>
       </div>
