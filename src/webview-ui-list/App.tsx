@@ -98,6 +98,31 @@ export default function App() {
     [conversations, sortBy, dateRange],
   )
 
+  // Group subagents under their parent conversation
+  const grouped = useMemo(() => {
+    const subagentsByParent = new Map<string, ConversationMeta[]>()
+    const parents: ConversationMeta[] = []
+    for (const meta of filtered) {
+      if (meta.isSubagent && meta.parentSessionId) {
+        const bucket = subagentsByParent.get(meta.parentSessionId) ?? []
+        bucket.push(meta)
+        subagentsByParent.set(meta.parentSessionId, bucket)
+      } else {
+        parents.push(meta)
+      }
+    }
+    const result: ConversationMeta[] = []
+    for (const parent of parents) {
+      result.push(parent)
+      const children = subagentsByParent.get(parent.id) ?? []
+      children.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+      for (const child of children) {
+        result.push(child)
+      }
+    }
+    return result
+  }, [filtered])
+
   const handleLockChange = (v: boolean) => {
     lockFiltersRef.current = v
     setLockFilters(v)
@@ -106,7 +131,7 @@ export default function App() {
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   const virtualizer = useVirtualizer({
-    count: filtered.length,
+    count: grouped.length,
     getScrollElement: () => scrollContainerRef.current,
     estimateSize: () => 80,
     overscan: 5,
@@ -151,7 +176,7 @@ export default function App() {
       <FilterBar sortBy={sortBy} dateRange={dateRange} onSortChange={setSortBy} onDateRangeChange={setDateRange} lockFilters={lockFilters} onLockChange={handleLockChange} />
 
       <ErrorBoundary>
-        {filtered.length === 0 ? (
+        {grouped.length === 0 ? (
           <div style={{ padding: 16, color: 'var(--vscode-descriptionForeground)', fontSize: 13 }}>
             No conversations found
           </div>
@@ -171,7 +196,7 @@ export default function App() {
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
                 >
-                  <ConversationCard meta={filtered[virtualRow.index]} />
+                  <ConversationCard meta={grouped[virtualRow.index]} />
                 </div>
               ))}
             </div>
