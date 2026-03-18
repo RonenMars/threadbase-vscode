@@ -5,12 +5,15 @@ import type { Conversation } from '../core/types'
 import { buildExportContent } from '../core/export'
 import type { ExtensionMessage, WebviewMessage } from './protocol'
 import { generateNonce } from './utils'
+import type { HistoryService } from '../services/HistoryService'
 
 export class ConversationPanel {
   static readonly panels = new Map<string, ConversationPanel>()
   private readonly panel: vscode.WebviewPanel
   private disposables: vscode.Disposable[] = []
   private currentConversation: Conversation | undefined
+  private navigationHistory: Conversation[] = []
+  private service: HistoryService | undefined
 
   private constructor(
     panel: vscode.WebviewPanel,
@@ -58,6 +61,47 @@ export class ConversationPanel {
             vscode.env.openExternal(vscode.Uri.parse(message.url))
             break
 
+          case 'openSubagent': {
+            if (!this.service || !this.currentConversation) break
+            const subagentPath = this.service.getFilePaths()
+              .find(p => p.includes('/subagents/') && p.includes(message.agentId))
+            if (!subagentPath) break
+            const subagent = await this.service.getConversation(subagentPath)
+            if (!subagent) break
+            this.navigationHistory.push(this.currentConversation)
+            await this.loadConversation(subagent)
+            const nav: ExtensionMessage = { type: 'navigationState', canGoBack: true }
+            this.panel.webview.postMessage(nav)
+            break
+          }
+
+          case 'openTeamThread': {
+            if (!this.service || !this.currentConversation) break
+            // Find a session whose teamName matches
+            const allMetas = await this.service.getAllMeta()
+            const teamMeta = allMetas.find(m => m.teamName === message.teamName && m.id !== this.currentConversation!.id)
+            if (!teamMeta) {
+              vscode.window.showInformationMessage(`No separate thread found for team "${message.teamName}"`)
+              break
+            }
+            const teamConv = await this.service.getConversation(teamMeta.id)
+            if (!teamConv) break
+            this.navigationHistory.push(this.currentConversation)
+            await this.loadConversation(teamConv)
+            const teamNav: ExtensionMessage = { type: 'navigationState', canGoBack: true }
+            this.panel.webview.postMessage(teamNav)
+            break
+          }
+
+          case 'goBack': {
+            const prev = this.navigationHistory.pop()
+            if (!prev) break
+            await this.loadConversation(prev)
+            const nav: ExtensionMessage = { type: 'navigationState', canGoBack: this.navigationHistory.length > 0 }
+            this.panel.webview.postMessage(nav)
+            break
+          }
+
           case 'continueChat': {
             const terminalName = this.currentConversation?.sessionName || message.sessionId.slice(0, 8)
             let cwd = message.projectPath
@@ -90,6 +134,7 @@ export class ConversationPanel {
   static async openConversation(
     context: vscode.ExtensionContext,
     conversation: Conversation,
+    service?: HistoryService,
   ): Promise<void> {
     const existing = ConversationPanel.panels.get(conversation.id)
     if (existing) {
@@ -111,6 +156,7 @@ export class ConversationPanel {
     )
 
     const cp = new ConversationPanel(panel, context, conversation.id)
+    cp.service = service
     ConversationPanel.panels.set(conversation.id, cp)
     panel.webview.html = cp.getHtmlContent(panel.webview)
     await cp.loadConversation(conversation)
@@ -133,6 +179,9 @@ export class ConversationPanel {
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, 'out', 'webview', 'main.js'),
     )
+    const styleUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.context.extensionUri, 'out', 'webview', 'styles.css'),
+    )
 
     const nonce = generateNonce()
 
@@ -144,10 +193,11 @@ export class ConversationPanel {
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'none';
              script-src 'nonce-${nonce}';
-             style-src ${webview.cspSource} 'unsafe-inline';
+             style-src ${webview.cspSource};
              img-src ${webview.cspSource} https: data:;
              font-src ${webview.cspSource};" />
   <title>Claude Conversation</title>
+  <link rel="stylesheet" href="${styleUri}" />
 </head>
 <body>
   <div id="root"></div>

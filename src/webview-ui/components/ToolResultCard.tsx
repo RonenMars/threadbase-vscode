@@ -11,19 +11,20 @@ import { TaskAgentCard, TaskCreateCard, TaskUpdateCard } from './tool-cards/Task
 
 interface ToolResultCardProps {
   results: ToolResult[]
+  onOpenSubagent?: (agentId: string) => void
 }
 
-export default memo(function ToolResultCard({ results }: ToolResultCardProps) {
+export default memo(function ToolResultCard({ results, onOpenSubagent }: ToolResultCardProps) {
   return (
     <div className="space-y-2">
       {results.map((result, i) => (
-        <ToolResultDispatch key={i} result={result} />
+        <ToolResultDispatch key={i} result={result} onOpenSubagent={onOpenSubagent} />
       ))}
     </div>
   )
 })
 
-function ToolResultDispatch({ result }: { result: ToolResult }) {
+function ToolResultDispatch({ result, onOpenSubagent }: { result: ToolResult; onOpenSubagent?: (agentId: string) => void }) {
   switch (result.type) {
     case 'edit':
       return <EditDiffCard result={result} />
@@ -38,7 +39,7 @@ function ToolResultDispatch({ result }: { result: ToolResult }) {
     case 'grep':
       return <GrepResultCard result={result} />
     case 'taskAgent':
-      return <TaskAgentCard result={result} />
+      return <TaskAgentCard result={result} onOpenSubagent={onOpenSubagent} />
     case 'taskCreate':
       return <TaskCreateCard result={result} />
     case 'taskUpdate':

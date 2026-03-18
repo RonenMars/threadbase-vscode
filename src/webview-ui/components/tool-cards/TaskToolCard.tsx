@@ -91,7 +91,13 @@ export const TaskUpdateCard = memo(function TaskUpdateCard({ result }: { result:
 
 // ─── Task Agent Card ──────────────────────────────────────────────────
 
-export const TaskAgentCard = memo(function TaskAgentCard({ result }: { result: TaskAgentToolResult }) {
+export const TaskAgentCard = memo(function TaskAgentCard({
+  result,
+  onOpenSubagent,
+}: {
+  result: TaskAgentToolResult
+  onOpenSubagent?: (agentId: string) => void
+}) {
   return (
     <div className="tool-card">
       <div className="tool-card-header rounded-lg">
@@ -102,13 +108,24 @@ export const TaskAgentCard = memo(function TaskAgentCard({ result }: { result: T
           <span className="text-neutral-300 text-xs">Sub-agent</span>
           <span className="text-neutral-500 text-[10px] font-mono truncate">{result.agentId}</span>
         </div>
-        <span className={`text-[10px] px-1.5 py-0.5 rounded border shrink-0 ${
-          result.status === 'completed'
-            ? 'bg-green-900/40 text-green-400 border-green-700/40'
-            : 'bg-amber-900/40 text-amber-400 border-amber-700/40'
-        }`}>
-          {result.status}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className={`text-[10px] px-1.5 py-0.5 rounded border ${
+            result.status === 'completed'
+              ? 'bg-green-900/40 text-green-400 border-green-700/40'
+              : 'bg-amber-900/40 text-amber-400 border-amber-700/40'
+          }`}>
+            {result.status}
+          </span>
+          {onOpenSubagent && (
+            <button
+              onClick={() => onOpenSubagent(result.agentId)}
+              className="text-[10px] px-1.5 py-0.5 rounded border bg-indigo-900/40 text-indigo-300 border-indigo-700/40 hover:bg-indigo-800/60 transition-colors cursor-pointer"
+              title="Open subagent conversation"
+            >
+              View →
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )

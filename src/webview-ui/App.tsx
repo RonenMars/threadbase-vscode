@@ -7,6 +7,7 @@ import ToolResultCard from './components/ToolResultCard'
 import ToolInvocationBadge from './components/ToolInvocationBadge'
 import MessageNavigation from './components/MessageNavigation'
 import ErrorBoundary from './components/ErrorBoundary'
+import TeamBadge from './components/TeamBadge'
 
 const s = {
   root: {
@@ -93,6 +94,7 @@ export function App() {
   const [conversation, setConversation] = useState<Conversation | null>(null)
   const [highlightQuery, setHighlightQuery] = useState('')
   const [currentIndex, setCurrentIndex] = useState(0)
+  const [canGoBack, setCanGoBack] = useState(false)
   const messageRefs = useRef<(HTMLDivElement | null)[]>([])
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
@@ -104,11 +106,14 @@ export function App() {
       switch (message.type) {
         case "loadConversation":
           setConversation(message.conversation);
-          setCurrentIndex(0);
+          setCurrentIndex(Math.max(0, message.conversation.messages.filter((m) => !m.isToolResult).length - 1));
           messageRefs.current = [];
           break;
         case "highlightQuery":
           setHighlightQuery(message.query);
+          break;
+        case "navigationState":
+          setCanGoBack(message.canGoBack);
           break;
       }
     };
@@ -118,7 +123,7 @@ export function App() {
   }, []);
 
   const nonToolResultMessages = useMemo(
-    () => conversation?.messages.filter((m) => !m.isToolResult) ?? [],
+    () => conversation?.messages ?? [],
     [conversation],
   );
 
@@ -147,6 +152,18 @@ export function App() {
 
   const handleExport = useCallback((format: ExportFormat) => {
     postMessage({ type: "exportConversation", format });
+  }, []);
+
+  const handleGoBack = useCallback(() => {
+    postMessage({ type: "goBack" });
+  }, []);
+
+  const handleOpenSubagent = useCallback((agentId: string) => {
+    postMessage({ type: "openSubagent", agentId });
+  }, []);
+
+  const handleOpenTeamThread = useCallback((teamName: string) => {
+    postMessage({ type: "openTeamThread", teamName });
   }, []);
 
   const handleContinueChat = useCallback(() => {
@@ -184,6 +201,15 @@ export function App() {
           </div>
         </div>
         <div style={s.headerMeta}>
+          {canGoBack && (
+            <button
+              style={s.exportBtn}
+              onClick={handleGoBack}
+              title="Back to previous conversation"
+            >
+              ← Back
+            </button>
+          )}
           <span
             style={{
               ...s.badge,
@@ -253,6 +279,8 @@ export function App() {
               message={message}
               highlightQuery={highlightQuery}
               onCopy={handleCopy}
+              onOpenSubagent={handleOpenSubagent}
+              onOpenTeamThread={handleOpenTeamThread}
             />
           ))}
           <div ref={bottomRef} />
@@ -266,10 +294,12 @@ interface MessageItemProps {
   message: ConversationMessage;
   highlightQuery: string;
   onCopy: (content: string) => void;
+  onOpenSubagent: (agentId: string) => void;
+  onOpenTeamThread: (teamName: string) => void;
 }
 
 const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
-  function MessageItem({ message, highlightQuery, onCopy }, ref) {
+  function MessageItem({ message, highlightQuery, onCopy, onOpenSubagent, onOpenTeamThread }, ref) {
     const [hovered, setHovered] = useState(false);
     const isUser = message.type === "user";
 
@@ -321,6 +351,31 @@ const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
       transition: "opacity 0.15s",
     };
 
+    // Thinking messages: collapsible reasoning block
+    if (message.isThinking) {
+      return (
+        <ThinkingBlock ref={ref} content={message.content} />
+      );
+    }
+
+    // Tool result messages: render only the tool card, no role header
+    if (message.isToolResult) {
+      return (
+        <div
+          ref={ref}
+          style={{
+            padding: "4px 16px 8px",
+            borderBottom: "1px solid var(--vscode-widget-border)",
+            backgroundColor: "transparent",
+          }}
+        >
+          {message.metadata?.toolResults && message.metadata.toolResults.length > 0 && (
+            <ToolResultCard results={message.metadata.toolResults} onOpenSubagent={onOpenSubagent} />
+          )}
+        </div>
+      );
+    }
+
     return (
       <div
         ref={ref}
@@ -338,6 +393,13 @@ const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
         >
           <div style={roleBadgeStyle}>
             <span>{isUser ? "▶ User" : "◆ Assistant"}</span>
+            {message.metadata?.teamName && (
+              <TeamBadge
+                teamName={message.metadata.teamName}
+                teamInfo={message.metadata.teamInfo}
+                onOpenThread={onOpenTeamThread}
+              />
+            )}
             {message.metadata?.toolUseBlocks &&
               message.metadata.toolUseBlocks.length > 0 && (
                 <ToolInvocationBadge blocks={message.metadata.toolUseBlocks} />
@@ -357,14 +419,14 @@ const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
         )}
 
         {/* Content */}
-        {message.content && !message.isToolResult && (
+        {message.content && (
           <MessageContent content={message.content} query={highlightQuery} />
         )}
 
         {/* Tool results */}
         {message.metadata?.toolResults &&
           message.metadata.toolResults.length > 0 && (
-            <ToolResultCard results={message.metadata.toolResults} />
+            <ToolResultCard results={message.metadata.toolResults} onOpenSubagent={onOpenSubagent} />
           )}
 
         {/* Metadata footer */}
@@ -383,6 +445,54 @@ const MessageItem = React.forwardRef<HTMLDivElement, MessageItemProps>(
               )}
             </div>
           )}
+      </div>
+    );
+  },
+);
+
+const ThinkingBlock = React.forwardRef<HTMLDivElement, { content: string }>(
+  function ThinkingBlock({ content }, ref) {
+    const [expanded, setExpanded] = useState(false);
+    return (
+      <div
+        ref={ref}
+        style={{ borderBottom: "1px solid var(--vscode-widget-border)" }}
+      >
+        <button
+          onClick={() => setExpanded(v => !v)}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            width: "100%",
+            padding: "6px 16px",
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            color: "var(--vscode-descriptionForeground)",
+            fontSize: 11,
+            textAlign: "left" as const,
+          }}
+        >
+          <span style={{ opacity: 0.6 }}>{expanded ? "▾" : "▸"}</span>
+          <span style={{ fontStyle: "italic" }}>Thinking...</span>
+        </button>
+        {expanded && (
+          <div
+            style={{
+              padding: "4px 16px 10px 32px",
+              fontSize: 12,
+              color: "var(--vscode-descriptionForeground)",
+              fontStyle: "italic",
+              whiteSpace: "pre-wrap" as const,
+              borderLeft: "2px solid var(--vscode-widget-border)",
+              marginLeft: 16,
+              marginBottom: 6,
+            }}
+          >
+            {content}
+          </div>
+        )}
       </div>
     );
   },
