@@ -6,6 +6,7 @@
 
 Claude Code stores all conversations as JSONL files on disk, organized by project. This extension indexes those files using full-text search (FlexSearch), surfaces them in a native VS Code TreeView grouped by project, and renders each conversation in a rich React-powered webview with syntax-highlighted tool cards for every tool Claude used.
 
+
 > Migrated from a standalone Electron desktop app. The core domain logic is 100% platform-agnostic and reusable outside VS Code.
 
 ---
