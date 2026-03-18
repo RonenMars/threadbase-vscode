@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import type { HistoryService } from '../services/HistoryService'
-import type { ConversationMeta, SortOption, DateRangeOption } from '../core/types'
+import type { ConversationMeta, DateRangeOption } from '../core/types'
 import { applyFilters } from '../core/filters'
 import type { ProviderSession } from '@threadbase/core'
 
@@ -140,6 +140,18 @@ function compactProviderTree(node: ProviderTreeNode): ProviderTreeNode {
   return node
 }
 
+function addSubagentCounts(node: FileTreeNode, subagentMap: Map<string, ConversationMeta[]>): number {
+  let extra = 0
+  for (const meta of node.conversations) {
+    extra += (subagentMap.get(meta.id) ?? []).length
+  }
+  for (const child of node.children.values()) {
+    extra += addSubagentCounts(child, subagentMap)
+  }
+  node.totalConversations += extra
+  return extra
+}
+
 function nodeHasLive(node: FileTreeNode, liveIds: Set<string>): boolean {
   if (node.conversations.some(c => liveIds.has(c.id))) return true
   for (const child of node.children.values()) {
@@ -151,20 +163,33 @@ function nodeHasLive(node: FileTreeNode, liveIds: Set<string>): boolean {
 // ─── Tree Items ───────────────────────────────────────────────────────
 
 export class ConversationItem extends vscode.TreeItem {
-  constructor(public readonly meta: ConversationMeta) {
+  constructor(
+    public readonly meta: ConversationMeta,
+    public readonly subagents: ConversationMeta[] = [],
+  ) {
     const label = meta.preview
       ? meta.preview.replace(/\s+/g, ' ').trim().slice(0, 50)
       : meta.sessionId.slice(0, 8)
-    super(label, vscode.TreeItemCollapsibleState.None)
+    const state = subagents.length > 0
+      ? vscode.TreeItemCollapsibleState.Collapsed
+      : vscode.TreeItemCollapsibleState.None
+    super(label, state)
 
     this.description = formatTimeAgo(meta.timestamp)
     this.tooltip = meta.preview
-    this.contextValue = 'conversation'
-
-    // No command on item click — opening is done via the inline action button.
-    this.iconPath = meta.lastMessageSender === 'assistant'
-      ? new vscode.ThemeIcon('comment')
-      : new vscode.ThemeIcon('account')
+    this.contextValue = meta.isSubagent ? 'subagentConversation' : meta.isTeammate ? 'teammateConversation' : 'conversation'
+    this.iconPath = meta.isSubagent
+      ? new vscode.ThemeIcon('hubot', new vscode.ThemeColor('terminal.ansiYellow'))
+      : meta.isTeammate
+        ? new vscode.ThemeIcon('organization', new vscode.ThemeColor('terminal.ansiCyan'))
+        : meta.lastMessageSender === 'assistant'
+          ? new vscode.ThemeIcon('comment')
+          : new vscode.ThemeIcon('account')
+    this.command = {
+      command: 'claudeHistory.openConversation',
+      title: 'Open Conversation',
+      arguments: [this],
+    }
   }
 }
 
@@ -173,8 +198,8 @@ export class PathSegmentItem extends vscode.TreeItem {
     public readonly node: FileTreeNode,
     public readonly depth: number = 0,
     public readonly isLive: boolean = false,
+    extensionUri?: vscode.Uri,
   ) {
-    // Leaf nodes (conversations only, no children) are non-expandable; others expand/collapse by depth
     const isLeaf = node.conversations.length > 0 && node.children.size === 0
     const state = isLeaf
       ? vscode.TreeItemCollapsibleState.None
@@ -183,13 +208,21 @@ export class PathSegmentItem extends vscode.TreeItem {
         : vscode.TreeItemCollapsibleState.Collapsed
     super(node.name, state)
 
+    this.id = `path:${node.fullPath}`
     this.description = isLive ? `[${node.totalConversations}] ●` : `[${node.totalConversations}]`
     this.tooltip = node.fullPath
 
     if (isLeaf) {
-      this.iconPath = isLive
-        ? new vscode.ThemeIcon('sync~spin', new vscode.ThemeColor('terminal.ansiGreen'))
-        : new vscode.ThemeIcon('comment-discussion', new vscode.ThemeColor('terminal.ansiGreen'))
+      if (isLive) {
+        this.iconPath = new vscode.ThemeIcon('sync~spin', new vscode.ThemeColor('terminal.ansiGreen'))
+      } else if (extensionUri) {
+        this.iconPath = {
+          light: vscode.Uri.joinPath(extensionUri, 'icons/chat-list-green-light.svg'),
+          dark: vscode.Uri.joinPath(extensionUri, 'icons/chat-list-green-dark.svg'),
+        }
+      } else {
+        this.iconPath = new vscode.ThemeIcon('comment', new vscode.ThemeColor('terminal.ansiGreen'))
+      }
       this.contextValue = 'pathSegmentLeaf'
       this.command = {
         command: 'claudeHistory.openLeafFolder',
@@ -247,7 +280,7 @@ export class ProviderPathSegmentItem extends vscode.TreeItem {
       : depth === 0
         ? vscode.TreeItemCollapsibleState.Expanded
         : vscode.TreeItemCollapsibleState.Collapsed
-    super(node.name, state)
+    super(isLeaf ? '\u00A0\u00A0' + node.name : node.name, state)
     this.description = `[${node.totalSessions}]`
     this.tooltip = node.fullPath
     this.iconPath = new vscode.ThemeIcon('folder')
@@ -260,11 +293,15 @@ export class ProviderSessionItem extends vscode.TreeItem {
     const label = session.title
       ? session.title.replace(/\s+/g, ' ').trim().slice(0, 50)
       : session.id.slice(0, 8)
-    super(label, vscode.TreeItemCollapsibleState.None)
+    super('\u00A0\u00A0' + label, vscode.TreeItemCollapsibleState.None)
     this.description = formatTimeAgo(session.lastModified.toISOString()) + ` [${session.messageCount}]`
     this.tooltip = session.projectPath
-    this.iconPath = new vscode.ThemeIcon('comment-discussion')
-    this.contextValue = 'providerSession'
+    this.iconPath = session.isSubagent
+      ? new vscode.ThemeIcon('hubot', new vscode.ThemeColor('terminal.ansiYellow'))
+      : session.isTeammate
+        ? new vscode.ThemeIcon('organization', new vscode.ThemeColor('terminal.ansiCyan'))
+        : new vscode.ThemeIcon('comment-discussion')
+    this.contextValue = session.isSubagent ? 'providerSessionSubagent' : session.isTeammate ? 'providerSessionTeammate' : 'providerSession'
     this.command = {
       command: 'claudeHistory.resumeProviderSession',
       title: 'Resume Session',
@@ -283,7 +320,6 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
   private searchQuery = ''
   private projectFilter: string | undefined
-  private sortOrder: SortOption = 'recent'
   private dateRange: DateRangeOption = 'all'
   private _loading = false
   private _totalCount = 0
@@ -291,8 +327,12 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
   private _liveConversationIds = new Set<string>()
   private showCodex: boolean = false
   private _providerSessionsDisposable: { dispose(): void } | undefined
+  private _claudeSubagentMap = new Map<string, ConversationMeta[]>()
+  private _loadingCount = 0
 
-  constructor(private readonly service: HistoryService) {
+  get isLoading(): boolean { return this._loading }
+
+  constructor(private readonly service: HistoryService, private readonly extensionUri?: vscode.Uri) {
     const enabled = vscode.workspace
       .getConfiguration('claudeHistory')
       .get<string[]>('enabledProviders', ['claude'])
@@ -312,6 +352,12 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
   setLoading(loading: boolean): void {
     this._loading = loading
+    if (loading) this._loadingCount = 0
+  }
+
+  setLoadingCount(count: number): void {
+    this._loadingCount = count
+    this._onDidChangeTreeData.fire()
   }
 
   setSearchQuery(query: string): void {
@@ -320,10 +366,6 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
   setProjectFilter(projectPath: string | undefined): void {
     this.projectFilter = projectPath
-  }
-
-  setSortOrder(order: SortOption): void {
-    this.sortOrder = order
   }
 
   setDateRange(range: DateRangeOption): void {
@@ -363,10 +405,18 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
 
   async getChildren(element?: TreeNode): Promise<TreeNode[]> {
     if (!this.service.isInitialized() || this._loading) {
-      return [new PlaceholderItem('Loading conversations...', 'loading~spin')]
+      const label = `Loading... (${this._loadingCount} found)`
+      return [new PlaceholderItem(label, 'loading~spin')]
     }
 
-    // Children of a path segment — sub-folders only
+    // Children of a ConversationItem — its subagent conversations
+    if (element instanceof ConversationItem && element.subagents.length > 0) {
+      return element.subagents
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+        .map(sub => new ConversationItem(sub))
+    }
+
+    // Children of a path segment — sub-folders, and conversations for leaf nodes
     if (element instanceof PathSegmentItem) {
       const childDepth = element.depth + 1
       const results: TreeNode[] = []
@@ -375,7 +425,7 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
         .sort((a, b) => b.totalConversations - a.totalConversations)
       for (const child of sortedFolders) {
         const live = this._liveConversationIds.size > 0 && nodeHasLive(child, this._liveConversationIds)
-        results.push(new PathSegmentItem(child, childDepth, live))
+        results.push(new PathSegmentItem(child, childDepth, live, this.extensionUri))
       }
 
       return results
@@ -418,7 +468,7 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
         const allMeta = await this.service.getAllMeta()
         const matchingMeta = results
           .map(r => allMeta.find(m => m.id === r.id))
-          .filter((m): m is ConversationMeta => m !== undefined)
+          .filter((m): m is ConversationMeta => m !== undefined && !m.isSubagent)
         if (matchingMeta.length === 0) {
           return [new PlaceholderItem(`No results for "${this.searchQuery}"`, 'search')]
         }
@@ -427,26 +477,40 @@ export class ConversationTreeProvider implements vscode.TreeDataProvider<TreeNod
           .sort((a, b) => b.totalConversations - a.totalConversations)
           .map(node => {
             const live = this._liveConversationIds.size > 0 && nodeHasLive(node, this._liveConversationIds)
-            return new PathSegmentItem(node, 0, live)
+            return new PathSegmentItem(node, 0, live, this.extensionUri)
           })
       }
 
       const rawMeta = await this.service.getAllMeta(this.projectFilter)
-      this._totalCount = rawMeta.length
-      const allMeta = applyFilters(rawMeta, {
+
+      // Build subagent map and exclude subagents from the main tree
+      this._claudeSubagentMap.clear()
+      const nonSubagentMeta: ConversationMeta[] = []
+      for (const meta of rawMeta) {
+        if (meta.isSubagent && meta.parentSessionId) {
+          const bucket = this._claudeSubagentMap.get(meta.parentSessionId) ?? []
+          bucket.push(meta)
+          this._claudeSubagentMap.set(meta.parentSessionId, bucket)
+        } else {
+          nonSubagentMeta.push(meta)
+        }
+      }
+
+      this._totalCount = nonSubagentMeta.length
+      const allMeta = applyFilters(nonSubagentMeta, {
         dateRange: this.dateRange,
-        sortBy: this.sortOrder,
       })
       this._filteredCount = allMeta.length
       if (allMeta.length === 0) {
         return [new PlaceholderItem('No conversations found', 'info')]
       }
       const tree = compactTree(buildFileTree(allMeta))
+      addSubagentCounts(tree, this._claudeSubagentMap)
       return Array.from(tree.children.values())
         .sort((a, b) => b.totalConversations - a.totalConversations)
         .map(node => {
           const live = this._liveConversationIds.size > 0 && nodeHasLive(node, this._liveConversationIds)
-          return new PathSegmentItem(node, 0, live)
+          return new PathSegmentItem(node, 0, live, this.extensionUri)
         })
     }
 
