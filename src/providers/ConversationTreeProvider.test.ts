@@ -15,8 +15,8 @@ vi.mock('vscode', () => ({
     }
   },
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
-  ThemeIcon: class { constructor(public id: string, public color?: any) {} },
-  ThemeColor: class { constructor(public id: string) {} },
+  ThemeIcon: class { constructor(public id: string, public color?: any) { } },
+  ThemeColor: class { constructor(public id: string) { } },
   EventEmitter: class {
     event = vi.fn()
     fire = vi.fn()

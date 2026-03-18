@@ -3,12 +3,16 @@ import { buildExportContent } from './export'
 import type { Conversation } from './types'
 
 const MOCK_CONVERSATION: Conversation = {
+  id: '/test/path.jsonl',
   sessionId: 'abcdef1234567890',
+  sessionName: '',
   filePath: '/test/path.jsonl',
   projectPath: '/home/user/projects/myapp',
   projectName: 'myapp',
   timestamp: '2024-01-15T10:00:00Z',
   messageCount: 2,
+  fullText: 'Hello Hi there',
+  account: 'default',
   messages: [
     { type: 'user', content: 'Hello', timestamp: '2024-01-15T10:00:00Z' },
     { type: 'assistant', content: 'Hi there', timestamp: '2024-01-15T10:00:01Z' },

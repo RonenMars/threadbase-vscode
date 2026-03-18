@@ -1,7 +1,8 @@
-import FlexSearch from 'flexsearch'
+import * as FlexSearch from 'flexsearch'
 import type { Account, ConversationMeta, SearchResult } from './types'
 
 interface IndexedDocument {
+  [key: string]: FlexSearch.DocumentValue | FlexSearch.DocumentValue[]
   id: string
   projectName: string
   projectPath: string
@@ -24,7 +25,6 @@ export class SearchIndexer {
       document: {
         id: 'id',
         index: ['content', 'projectName', 'sessionId', 'sessionName'],
-        // @ts-expect-error -- FlexSearch type definitions are incomplete; store accepts string[] at runtime
         store: ['id', 'projectName', 'projectPath', 'sessionId', 'sessionName', 'timestamp', 'messageCount', 'lastMessageSender', 'account']
       },
       tokenize: 'forward',
