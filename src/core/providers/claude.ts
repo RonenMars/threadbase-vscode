@@ -36,6 +36,8 @@ export class ClaudeProvider implements AssistantProvider {
       lastModified: new Date(meta.timestamp),
       model: undefined,
       gitBranch: undefined,
+      isSubagent: meta.id.includes("/subagents/"),
+      isTeammate: meta.isTeammate,
     }));
   }
 
@@ -48,10 +50,20 @@ export class ClaudeProvider implements AssistantProvider {
       .map((m) => ({
         role: m.type as "user" | "assistant",
         content: m.content,
-        toolNames: m.metadata?.toolUses,
+        timestamp: m.timestamp || undefined,
+        uuid: m.uuid,
+        isToolResult: m.isToolResult,
         inputTokens: m.metadata?.inputTokens,
         outputTokens: m.metadata?.outputTokens,
+        cacheReadTokens: m.metadata?.cacheReadTokens,
+        cacheCreationTokens: m.metadata?.cacheCreationTokens,
         model: m.metadata?.model,
+        stopReason: m.metadata?.stopReason,
+        gitBranch: m.metadata?.gitBranch,
+        version: m.metadata?.version,
+        toolNames: m.metadata?.toolUses,
+        toolUseBlocks: m.metadata?.toolUseBlocks,
+        toolResults: m.metadata?.toolResults,
       }));
 
     return {

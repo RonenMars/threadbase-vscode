@@ -33,13 +33,13 @@ export class HistoryService {
     this.registry.register(new CodexProvider(this.getCodexSessionsPath()));
   }
 
-  async initialize(onPartialReady?: () => void): Promise<void> {
+  async initialize(onPartialReady?: (count: number) => void): Promise<void> {
     const config = await ensureProfilesExist(this.storageDir);
     const enabledProfiles = config.profiles.filter((p) => p.enabled);
     await this.buildIndex(enabledProfiles, onPartialReady);
   }
 
-  async rebuild(onPartialReady?: () => void): Promise<void> {
+  async rebuild(onPartialReady?: (count: number) => void): Promise<void> {
     const config = await loadProfilesConfig(this.storageDir);
     const enabledProfiles = config.profiles.filter((p) => p.enabled);
     await this.buildIndex(enabledProfiles, onPartialReady);
@@ -48,7 +48,7 @@ export class HistoryService {
 
   private async buildIndex(
     profiles: Profile[],
-    onPartialReady?: () => void,
+    onPartialReady?: (count: number) => void,
   ): Promise<void> {
     this.output.appendLine(`Scanning with ${profiles.length} profile(s)...`);
     this.initialized = false;
@@ -63,7 +63,7 @@ export class HistoryService {
       if (!this.initialized) {
         this.initialized = true;
       }
-      onPartialReady?.();
+      onPartialReady?.(this.indexer!.getDocumentCount());
     });
 
     this.output.appendLine(`Found ${metas.length} conversations`);
@@ -72,7 +72,7 @@ export class HistoryService {
     );
 
     this.initialized = true;
-    onPartialReady?.();
+    onPartialReady?.(this.indexer.getDocumentCount());
   }
 
   search(query: string, limit = 10000, projectFilter?: string): SearchResult[] {
@@ -81,24 +81,8 @@ export class HistoryService {
   }
 
   async getAllMeta(projectFilter?: string): Promise<ConversationMeta[]> {
-    if (!this.indexer) return [];
-    // Use search with empty query to get all indexed docs (with optional project filter)
-    const results = this.search("", 10000, projectFilter);
-    // Map SearchResult back to ConversationMeta shape for tree provider
-    return results.map((r) => ({
-      id: r.id,
-      filePath: r.id,
-      projectPath: r.projectPath,
-      projectName: r.projectName,
-      sessionId: r.sessionId,
-      sessionName: r.sessionName,
-      timestamp: r.timestamp,
-      messageCount: r.messageCount,
-      preview: r.preview,
-      contentSnippet: r.preview,
-      lastMessageSender: r.lastMessageSender,
-      account: r.account,
-    }));
+    if (!this.scanner) return [];
+    return this.scanner.getAllMeta(projectFilter);
   }
 
   async getConversation(id: string): Promise<Conversation | null> {

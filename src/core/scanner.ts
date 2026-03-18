@@ -1,8 +1,9 @@
-import { readdir, stat } from "fs/promises";
-import { join } from "path";
+import { stat } from "fs/promises";
+import { join, basename, dirname } from "path";
 import { homedir } from "os";
 import { createReadStream } from "fs";
 import { createInterface } from "readline";
+import fg from "fast-glob";
 import type {
   Account,
   ConversationMeta,
@@ -12,6 +13,8 @@ import type {
   ToolResult,
   ToolUseBlock,
   StructuredPatchHunk,
+  BashToolResult,
+  TeamInfo,
   Profile,
 } from "./types";
 
@@ -58,67 +61,57 @@ export class ConversationScanner {
     let scanned = 0;
 
     for (const { projectsDir, account } of this.configDirs) {
+      let filePaths: string[];
       try {
-        const projectDirs = await readdir(projectsDir);
-
-        for (const projectDir of projectDirs) {
-          if (projectDir.startsWith(".")) continue;
-          const projectPath = join(projectsDir, projectDir);
-          const stats = await stat(projectPath);
-          if (!stats.isDirectory()) continue;
-
-          const fallbackName = this.decodeProjectName(projectDir);
-          const jsonlFiles = await this.findJsonlFiles(projectPath);
-
-          const fileTasks: {
-            filePath: string;
-            fallbackName: string;
-            account: Account;
-          }[] = [];
-          for (const filePath of jsonlFiles) {
-            const fileStats = await stat(filePath);
-            if (fileStats.size === 0) continue;
-            fileTasks.push({ filePath, fallbackName, account });
-          }
-
-          const dirMetas: ConversationMeta[] = [];
-
-          for (let i = 0; i < fileTasks.length; i += BATCH_SIZE) {
-            const batch = fileTasks.slice(i, i + BATCH_SIZE);
-            const results = await Promise.all(
-              batch.map(({ filePath, fallbackName, account }) =>
-                this.parseConversationMeta(
-                  filePath,
-                  fallbackName,
-                  account,
-                ).catch((err) => {
-                  console.error(`Error parsing ${filePath}:`, err);
-                  return null;
-                }),
-              ),
-            );
-
-            for (const meta of results) {
-              if (meta && meta.messageCount > 0) {
-                this.projects.add(meta.projectPath);
-                metas.push(meta);
-                dirMetas.push(meta);
-                this.metadataCache.set(meta.id, meta);
-              }
-            }
-
-            scanned += batch.length;
-            this.onProgress?.(scanned, scanned);
-          }
-
-          if (dirMetas.length > 0) {
-            onBatch?.(dirMetas);
-          }
-        }
+        filePaths = await fg("**/*.jsonl", {
+          cwd: projectsDir,
+          absolute: true,
+        });
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
           console.error(`Error scanning ${projectsDir}:`, err);
         }
+        continue;
+      }
+
+      // Filter out empty files
+      const nonEmpty: string[] = [];
+      for (const filePath of filePaths) {
+        try {
+          const s = await stat(filePath);
+          if (s.size > 0) nonEmpty.push(filePath);
+        } catch {
+          // skip inaccessible files
+        }
+      }
+
+      for (let i = 0; i < nonEmpty.length; i += BATCH_SIZE) {
+        const batch = nonEmpty.slice(i, i + BATCH_SIZE);
+        const results = await Promise.all(
+          batch.map((filePath) =>
+            this.parseConversationMeta(filePath, account).catch((err) => {
+              console.error(`Error parsing ${filePath}:`, err);
+              return null;
+            }),
+          ),
+        );
+
+        const batchMetas: ConversationMeta[] = [];
+        for (const meta of results) {
+          if (meta && meta.messageCount > 0) {
+            this.projects.add(meta.projectPath);
+            metas.push(meta);
+            batchMetas.push(meta);
+            this.metadataCache.set(meta.id, meta);
+          }
+        }
+
+        if (batchMetas.length > 0) {
+          onBatch?.(batchMetas);
+        }
+
+        scanned += batch.length;
+        this.onProgress?.(scanned, scanned);
       }
     }
 
@@ -132,7 +125,6 @@ export class ConversationScanner {
 
   private async parseConversationMeta(
     filePath: string,
-    fallbackProjectName: string,
     account: Account,
   ): Promise<ConversationMeta | null> {
     let sessionId = "";
@@ -141,6 +133,9 @@ export class ConversationScanner {
     let cwd = "";
     let messageCount = 0;
     let lastMessageSender: "user" | "assistant" = "user";
+    let isTeammate = false;
+    let teamName = "";
+    let firstUserSeen = false;
     const previewParts: string[] = [];
     const snippetParts: string[] = [];
     let snippetLength = 0;
@@ -159,6 +154,7 @@ export class ConversationScanner {
         if (entry.cwd && !cwd) cwd = entry.cwd;
         if (entry.sessionId && !sessionId) sessionId = entry.sessionId;
         if (entry.slug && !sessionName) sessionName = entry.slug;
+        if (entry.teamName && !teamName) teamName = entry.teamName;
         if (
           entry.timestamp &&
           (!latestTimestamp || entry.timestamp > latestTimestamp)
@@ -170,6 +166,12 @@ export class ConversationScanner {
           (entry.type === "user" || entry.type === "assistant") &&
           !entry.isMeta
         ) {
+          if (entry.type === "user" && !firstUserSeen) {
+            firstUserSeen = true;
+            if (this.isTeammateContent(entry.message?.content)) {
+              isTeammate = true;
+            }
+          }
           const content = this.extractContent(entry.message?.content);
           if (content) {
             messageCount++;
@@ -205,7 +207,14 @@ export class ConversationScanner {
 
     if (messageCount === 0) return null;
 
-    const projectPath = cwd || fallbackProjectName;
+    const projectPath = cwd;
+    const isSubagent = filePath.includes("/subagents/");
+    let parentSessionId: string | undefined;
+    if (isSubagent) {
+      // .../projects/<proj>/<uuid>/subagents/agent-xxx.jsonl
+      const uuidDir = dirname(dirname(filePath));
+      parentSessionId = join(dirname(uuidDir), basename(uuidDir) + ".jsonl");
+    }
     const preview = previewParts.join(" ").slice(0, PREVIEW_MAX);
 
     return {
@@ -222,41 +231,15 @@ export class ConversationScanner {
       contentSnippet: snippetParts.join(" "),
       lastMessageSender,
       account,
+      isSubagent: isSubagent || undefined,
+      isTeammate: isTeammate || undefined,
+      teamName: teamName || undefined,
+      parentSessionId,
     };
-  }
-
-  private async findJsonlFiles(dir: string): Promise<string[]> {
-    const results: string[] = [];
-
-    const entries = await readdir(dir);
-    for (const entry of entries) {
-      if (entry.startsWith(".") || entry === "memory") continue;
-
-      const fullPath = join(dir, entry);
-      const stats = await stat(fullPath);
-
-      if (stats.isFile() && entry.endsWith(".jsonl")) {
-        results.push(fullPath);
-      } else if (stats.isDirectory()) {
-        // Recurse into session UUID dirs (skip subagents, tool-results)
-        if (entry !== "subagents" && entry !== "tool-results") {
-          const nested = await this.findJsonlFiles(fullPath);
-          results.push(...nested);
-        }
-      }
-    }
-
-    return results;
-  }
-
-  private decodeProjectName(encoded: string): string {
-    // Convert -Users-ronenmars-Desktop-dev-ak-chatbot to /Users/ronenmars/Desktop/dev/ak/chatbot
-    return encoded.replace(/^-/, "/").replace(/-/g, "/");
   }
 
   private async parseConversation(
     filePath: string,
-    fallbackProjectName: string,
     account: Account,
   ): Promise<Conversation | null> {
     const messages: ConversationMessage[] = [];
@@ -268,6 +251,8 @@ export class ConversationScanner {
 
     // Track pending tool_use blocks from assistant messages to match with results
     const pendingToolUses = new Map<string, ToolUseBlock>();
+    // Collect team info from <teammate-message> tags, keyed by teamName
+    const teamInfoMap = new Map<string, TeamInfo>();
 
     const fileStream = createReadStream(filePath);
     const rl = createInterface({
@@ -359,6 +344,14 @@ export class ConversationScanner {
             if (toolUseBlocks.length > 0)
               metadata.toolUseBlocks = toolUseBlocks;
             if (toolResults) metadata.toolResults = toolResults;
+            if (entry.teamName) {
+              metadata.teamName = entry.teamName;
+              // Collect team info from <teammate-message> tags on first occurrence
+              if (!teamInfoMap.has(entry.teamName) && content) {
+                const info = ConversationScanner.parseTeammateMessageTag(content);
+                if (info) teamInfoMap.set(entry.teamName, info);
+              }
+            }
 
             messages.push({
               type: entry.type,
@@ -370,6 +363,19 @@ export class ConversationScanner {
               isToolResult: isToolResultMessage || undefined,
             });
             if (content) textParts.push(content);
+          } else if (entry.type === "assistant") {
+            // Thinking-only assistant messages (extended reasoning blocks)
+            const thinkingContent = this.extractThinkingContent(entry.message?.content);
+            if (thinkingContent) {
+              messages.push({
+                type: entry.type,
+                content: thinkingContent,
+                timestamp: entry.timestamp || "",
+                uuid: entry.uuid || undefined,
+                lineNumber,
+                isThinking: true,
+              });
+            }
           }
         }
       } catch {
@@ -379,8 +385,18 @@ export class ConversationScanner {
 
     if (messages.length === 0) return null;
 
+    // Apply collected team info to all messages with a matching teamName
+    if (teamInfoMap.size > 0) {
+      for (const msg of messages) {
+        if (msg.metadata?.teamName) {
+          const info = teamInfoMap.get(msg.metadata.teamName);
+          if (info) msg.metadata.teamInfo = info;
+        }
+      }
+    }
+
     const id = filePath; // Use file path as unique ID
-    const projectPath = cwd || fallbackProjectName;
+    const projectPath = cwd;
 
     return {
       id,
@@ -492,18 +508,27 @@ export class ConversationScanner {
         return {
           type: "read",
           filePath: file.filePath as string,
+          content: typeof file.content === "string" ? file.content : undefined,
         };
       }
     }
 
     // Bash: has stdout field
     if ("stdout" in raw && "stderr" in raw) {
-      return {
+      const bashResult: BashToolResult = {
         type: "bash",
         stdout: raw.stdout as string,
         stderr: raw.stderr as string,
         interrupted: (raw.interrupted as boolean) || false,
       };
+      // Extract command and description from the matching tool_use block
+      const pending = this.findPendingToolUse(messageContent, _pendingToolUses);
+      if (pending) {
+        const input = pending.input as Record<string, unknown>;
+        if (input.command) bashResult.command = input.command as string;
+        if (input.description) bashResult.description = input.description as string;
+      }
+      return bashResult;
     }
 
     // Grep: has mode + content + filenames + numLines
@@ -566,6 +591,7 @@ export class ConversationScanner {
     if ("message" in raw && Object.keys(raw).length === 1) {
       // Determine tool name from the content's tool_use_id
       let toolName = "unknown";
+      let toolInput: Record<string, unknown> | undefined;
       if (Array.isArray(messageContent)) {
         const toolResultItem = messageContent.find(
           (i: Record<string, unknown>) => i?.type === "tool_result",
@@ -574,18 +600,23 @@ export class ConversationScanner {
           const pending = _pendingToolUses.get(
             toolResultItem.tool_use_id as string,
           );
-          if (pending) toolName = pending.name;
+          if (pending) {
+            toolName = pending.name;
+            toolInput = pending.input;
+          }
         }
       }
       return {
         type: "generic",
         toolName,
+        input: toolInput,
         data: raw,
       };
     }
 
     // Fallback: Generic with best-effort tool name
     let toolName = "unknown";
+    let toolInput: Record<string, unknown> | undefined;
     if (Array.isArray(messageContent)) {
       const toolResultItem = messageContent.find(
         (i: Record<string, unknown>) => i?.type === "tool_result",
@@ -594,14 +625,35 @@ export class ConversationScanner {
         const pending = _pendingToolUses.get(
           toolResultItem.tool_use_id as string,
         );
-        if (pending) toolName = pending.name;
+        if (pending) {
+          toolName = pending.name;
+          toolInput = pending.input;
+        }
       }
     }
     return {
       type: "generic",
       toolName,
+      input: toolInput,
       data: raw,
     };
+  }
+
+  /**
+   * Look up the ToolUseBlock that corresponds to a tool_result in messageContent.
+   */
+  private findPendingToolUse(
+    messageContent: unknown,
+    pendingToolUses: Map<string, ToolUseBlock>,
+  ): ToolUseBlock | undefined {
+    if (!Array.isArray(messageContent)) return undefined;
+    const toolResultItem = messageContent.find(
+      (i: Record<string, unknown>) => i?.type === "tool_result",
+    );
+    if (toolResultItem?.tool_use_id) {
+      return pendingToolUses.get(toolResultItem.tool_use_id as string);
+    }
+    return undefined;
   }
 
   // System tags injected by Claude Code hooks, IDE integrations, and the runtime.
@@ -628,10 +680,59 @@ export class ConversationScanner {
         "user-prompt-submit-hook",
         "thinking",
         "ask_user",
+        "teammate-message",
       ].join("|") +
       ")>[\\s\\S]*?<\\/\\1>",
     "g",
   );
+
+  private extractThinkingContent(content: unknown): string {
+    if (!Array.isArray(content)) return "";
+    return content
+      .filter(
+        (item): item is { type: "thinking"; thinking: string } =>
+          typeof item === "object" &&
+          item !== null &&
+          (item as Record<string, unknown>).type === "thinking",
+      )
+      .map((item) => item.thinking)
+      .filter(Boolean)
+      .join("\n\n");
+  }
+
+  /**
+   * Parse attributes from a <teammate-message> tag in message content.
+   */
+  private static parseTeammateMessageTag(content: string): TeamInfo | null {
+    const match = content.match(
+      /<teammate-message\s+([^>]*)>/,
+    );
+    if (!match) return null;
+    const attrs = match[1];
+    const id = attrs.match(/teammate_id="([^"]*)"/)?.[1];
+    if (!id) return null;
+    const summary = attrs.match(/summary="([^"]*)"/)?.[1];
+    const color = attrs.match(/color="([^"]*)"/)?.[1];
+    return { teammateId: id, summary: summary || undefined, color: color || undefined };
+  }
+
+  private isTeammateContent(content: unknown): boolean {
+    const raw =
+      typeof content === "string"
+        ? content
+        : Array.isArray(content)
+          ? content
+              .map((item) =>
+                typeof item === "string"
+                  ? item
+                  : item?.type === "text"
+                    ? (item.text ?? "")
+                    : "",
+              )
+              .join("")
+          : "";
+    return raw.includes("<teammate-message");
+  }
 
   private cleanContent(text: string): string {
     return (
@@ -665,7 +766,6 @@ export class ConversationScanner {
     try {
       const conversation = await this.parseConversation(
         meta.filePath,
-        meta.projectName,
         meta.account,
       );
       if (conversation) {
@@ -676,6 +776,14 @@ export class ConversationScanner {
       console.error(`Error re-parsing conversation ${id}:`, err);
       return null;
     }
+  }
+
+  getAllMeta(projectFilter?: string): ConversationMeta[] {
+    let metas = Array.from(this.metadataCache.values())
+    if (projectFilter) {
+      metas = metas.filter(m => m.projectPath === projectFilter || m.projectPath.startsWith(projectFilter + '/'))
+    }
+    return metas
   }
 
   getLatestForProject(projectPath: string): ConversationMeta | null {

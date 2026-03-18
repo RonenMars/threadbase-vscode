@@ -14,7 +14,7 @@ export class CodexProvider implements AssistantProvider {
   // sessionId → filePath, populated by scanSessions()
   private sessionFileMap = new Map<string, string>();
 
-  constructor(private readonly sessionsDir: string) {}
+  constructor(private readonly sessionsDir: string) { }
 
   async isAvailable(): Promise<boolean> {
     try {
