@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+/* ── Tool card component styles ── */
+.tool-card {
+  border: 1px solid #404040;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+.tool-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: #1c1c1c;
+}
+
+/* ── Diff styles ── */
+.diff-removed {
+  background-color: rgba(248, 113, 113, 0.1);
+}
+
+.diff-added {
+  background-color: rgba(74, 222, 128, 0.1);
+}
