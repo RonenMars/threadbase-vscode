@@ -74,14 +74,6 @@
         }
       },
       {
-        "command": "claudeHistory.openFolderChildrenOnly",
-        "title": "Claude History: Open Folder (children only)",
-        "icon": {
-          "light": "icons/comment-discussion-gray-light.svg",
-          "dark": "icons/comment-discussion-gray-dark.svg"
-        }
-      },
-      {
         "command": "claudeHistory.clearSearch",
         "title": "Claude History: Clear Search",
         "icon": {
@@ -90,9 +82,9 @@
         }
       },
       {
-        "command": "claudeHistory.sortConversations",
-        "title": "Claude History: Sort Conversations",
-        "icon": "$(list-ordered)"
+        "command": "claudeHistory.showInfo",
+        "title": "Claude History: About / Icon Legend",
+        "icon": "$(info)"
       },
       {
         "command": "claudeHistory.filterByProject",
@@ -102,7 +94,7 @@
       {
         "command": "claudeHistory.clearProjectFilter",
         "title": "Claude History: Clear Project Filter",
-        "icon": "$(filter-filled)"
+        "icon": "media/filter-active.svg"
       },
       {
         "command": "claudeHistory.filterByDate",
@@ -110,16 +102,13 @@
         "icon": "$(calendar)"
       },
       {
+        "command": "claudeHistory.clearDateFilter",
+        "title": "Claude History: Clear Date Filter",
+        "icon": "media/calendar-active.svg"
+      },
+      {
         "command": "claudeHistory.clearAllFilters",
         "title": "Claude History: Clear All Filters"
-      },
-      {
-        "command": "claudeHistory.resumeProviderSession",
-        "title": "Claude History: Resume Provider Session"
-      },
-      {
-        "command": "claudeHistory.configureProviders",
-        "title": "Claude History: Configure Providers"
       }
     ],
     "configuration": {
@@ -129,17 +118,6 @@
           "type": "string",
           "default": "default",
           "description": "Default profile ID to use for scanning"
-        },
-        "claudeHistory.enabledProviders": {
-          "type": "array",
-          "items": { "type": "string" },
-          "default": ["claude"],
-          "description": "Active session providers. Available: claude, codex."
-        },
-        "claudeHistory.codexSessionsPath": {
-          "type": "string",
-          "default": "",
-          "description": "Override path to Codex CLI sessions directory. Leave empty to use default (~/.codex/sessions/)."
         }
       }
     },
@@ -147,39 +125,49 @@
       "view/title": [
         {
           "command": "claudeHistory.search",
-          "when": "view == claudeHistoryView",
+          "when": "view == claudeHistoryView && !claudeHistoryLoading",
           "group": "navigation"
         },
         {
           "command": "claudeHistory.clearSearch",
-          "when": "view == claudeHistoryView && claudeHistorySearchActive",
+          "when": "view == claudeHistoryView && claudeHistorySearchActive && !claudeHistoryLoading",
           "group": "navigation"
         },
         {
-          "command": "claudeHistory.sortConversations",
+          "command": "claudeHistory.showInfo",
           "when": "view == claudeHistoryView",
           "group": "navigation"
         },
         {
           "command": "claudeHistory.filterByProject",
-          "when": "view == claudeHistoryView && !claudeHistoryProjectFilterActive",
+          "when": "view == claudeHistoryView && !claudeHistoryProjectFilterActive && !claudeHistoryLoading",
           "group": "navigation"
         },
         {
           "command": "claudeHistory.clearProjectFilter",
-          "when": "view == claudeHistoryView && claudeHistoryProjectFilterActive",
+          "when": "view == claudeHistoryView && claudeHistoryProjectFilterActive && !claudeHistoryLoading",
           "group": "navigation"
         },
         {
           "command": "claudeHistory.filterByDate",
-          "when": "view == claudeHistoryView",
+          "when": "view == claudeHistoryView && !claudeHistoryDateFilterActive && !claudeHistoryLoading",
+          "group": "navigation"
+        },
+        {
+          "command": "claudeHistory.clearDateFilter",
+          "when": "view == claudeHistoryView && claudeHistoryDateFilterActive && !claudeHistoryLoading",
           "group": "navigation"
         }
       ],
       "view/item/context": [
         {
           "command": "claudeHistory.openFolder",
-          "when": "view == claudeHistoryView && viewItem == pathSegmentWithConversations",
+          "when": "view == claudeHistoryView && viewItem == pathSegmentWithConversations && !claudeHistoryLoading",
+          "group": "inline"
+        },
+        {
+          "command": "claudeHistory.openLeafFolder",
+          "when": "view == claudeHistoryView && viewItem == pathSegmentLeaf && !claudeHistoryLoading",
           "group": "inline"
         }
       ]
@@ -193,8 +181,9 @@
     "vscode:prepublish": "node esbuild.js --production"
   },
   "dependencies": {
-    "@threadbase/core": "file:./packages/threadbase-core",
     "@tanstack/react-virtual": "^3.13.22",
+    "@uiw/react-json-view": "^2.0.0-alpha.41",
+    "fast-glob": "^3.3.3",
     "flexsearch": "^0.8.212",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
@@ -202,6 +191,7 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "^4.2.1",
     "@types/node": "^25.5.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
@@ -209,6 +199,7 @@
     "@vitest/coverage-v8": "^4.1.0",
     "esbuild": "^0.27.4",
     "jsdom": "^29.0.0",
+    "tailwindcss": "^4.2.1",
     "typescript": "^5.9.3",
     "vitest": "^4.1.0"
   }
