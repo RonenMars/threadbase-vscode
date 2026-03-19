@@ -17,6 +17,7 @@ test('transitions to ListView after navigateToList message', async ({ mount, pag
     }))
   }, mockConversations)
   await expect(page.getByText('myapp')).toBeVisible()
+  await expect(page.getByText('Fix login redirect bug')).toBeVisible()
   await expect(page).toHaveScreenshot('app-list-view.png')
 })
 
@@ -29,6 +30,7 @@ test('transitions to ConversationView after navigateToConversation message', asy
   }, mockConversation)
   await expect(page.getByText('▶ User')).toBeVisible()
   await expect(page.getByText('◆ Assistant')).toBeVisible()
+  await expect(page.getByRole('button', { name: /back to list/i })).not.toBeVisible()
   await expect(page).toHaveScreenshot('app-conversation-view.png')
 })
 
@@ -42,8 +44,13 @@ test('lockFilters prevents sort reset on reveal message', async ({ mount, page }
       data: { type: 'loadPreferences', sortBy: 'oldest', dateRange: 'week', lockFilters: true },
     }))
   })
+  // Wait for loadPreferences to settle before reveal
+  await expect(page.locator('select').first()).toHaveValue('oldest')
   await page.evaluate(() => {
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'reveal' } }))
   })
+  // Assert filter values survived the reveal (not reset to defaults)
+  await expect(page.locator('select').first()).toHaveValue('oldest')
+  await expect(page.locator('select').nth(1)).toHaveValue('week')
   await expect(page).toHaveScreenshot('app-lock-filters-after-reveal.png')
 })
