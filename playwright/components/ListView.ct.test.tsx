@@ -1,5 +1,6 @@
 // playwright/components/ListView.ct.test.tsx
 import { test, expect } from '@playwright/experimental-ct-react'
+import type { SessionInfo } from '../../src/webview/unifiedProtocol'
 import { mockConversations, mockSubagentConversations } from '../fixtures/mockConversations'
 import {
   ListViewEmpty,
@@ -30,7 +31,7 @@ test('renders subagent visually indented under parent', async ({ mount, page }) 
 })
 
 test('renders active session badge', async ({ mount, page }) => {
-  const session = {
+  const session: SessionInfo = {
     terminalId: 1,
     name: 'Claude: Fix login',
     folderPath: '/projects/myapp',
@@ -49,7 +50,7 @@ test('renders active session badge', async ({ mount, page }) => {
 
 test('filter bar is visible', async ({ mount, page }) => {
   await mount(<ListViewWithConversations conversations={mockConversations} />)
-  // FilterBar should always render in the History section
-  await expect(page.getByText('History')).toBeVisible()
+  // 'Lock' label is inside FilterBar — only visible if FilterBar is mounted
+  await expect(page.getByText('Lock')).toBeVisible()
   await expect(page).toHaveScreenshot('list-view-filter-bar.png')
 })
