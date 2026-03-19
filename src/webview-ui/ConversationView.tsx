@@ -112,7 +112,7 @@ export function ConversationView({ conversation, highlightQuery, canGoBack, canG
   }, [conversation])
 
   const nonToolResultMessages = useMemo(
-    () => conversation?.messages ?? [],
+    () => conversation.messages.filter((m) => !m.isToolResult),
     [conversation],
   );
 
