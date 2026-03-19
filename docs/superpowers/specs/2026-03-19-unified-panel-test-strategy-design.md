@@ -46,7 +46,8 @@ Follows the existing vscode-mock pattern from `ConversationTreeProvider.test.ts`
 ### Navigation history
 
 - `navigateToConversation()` pushes to `conversationNavHistory`
-- `handleMessage({ type: 'goBack' })` pops history and navigates to the previous conversation
+- `handleMessage({ type: 'goBack' })` pops history and navigates to the previous conversation.
+  **Test setup note:** `conversationNavHistory` is populated by the `openSubagent` and `openTeamThread` message handlers, not by `navigateToConversation` directly. The `goBack` test must first send an `openSubagent` or `openTeamThread` message (with `agentId`/`teamName` fields) to push an entry, then send `goBack` to exercise the pop.
 - `navigationState` message sent with `canGoBack: true` when history is non-empty
 - `canGoBackToList: true` in `navigateToConversation` message when `currentFolderPath` is set
 - `canGoBackToList: false` when conversation opened directly (no folder context)
@@ -56,7 +57,8 @@ Follows the existing vscode-mock pattern from `ConversationTreeProvider.test.ts`
 - `goBackToList` → calls `navigateToFolder(currentFolderPath)`
 - `setPreferences` → updates the global `listPreferences` object
 - `copyMessage` → calls `vscode.env.clipboard.writeText` with message content
-- `continueChat` → calls `vscode.window.createTerminal`
+- `continueChat` → calls `vscode.window.createTerminal`.
+  **Test setup note:** `ClaudeHistoryPanel` guards on `this.currentConversation` before reaching `createTerminal`. The test must set `currentConversation` state first (by calling `navigateToConversation` with a mock `Conversation` that has `projectPath` and `sessionId` fields) before sending the `continueChat` message.
 - `openConversation` → loads conversation via `HistoryService` and navigates
 
 ### Static broadcast helpers
@@ -78,7 +80,7 @@ Each test file mounts the component with mock data, asserts behavior, then takes
 
 Runs in the browser before any component mounts. Responsibilities:
 
-1. Inject `window.acquireVsCodeApi` as a no-op returning `{ postMessage: vi.fn(), getState: () => ({}), setState: () => {} }`
+1. Inject `window.acquireVsCodeApi` as a no-op returning `{ postMessage: () => {}, getState: () => ({}), setState: () => {} }` — use plain arrow functions, **not** `vi.fn()` (Vitest globals are unavailable in the Playwright browser context)
 2. Inject VS Code dark theme CSS variables:
    - `--vscode-foreground: #cccccc`
    - `--vscode-editor-background: #1e1e1e`
@@ -109,6 +111,8 @@ Runs in the browser before any component mounts. Responsibilities:
 - Subagent grouping: child conversations visually nested under parent → **screenshot**
 - Active session badge appears on the matching conversation card
 - Filter bar rendered with sort + date-range controls visible
+
+**Virtualizer caveat:** `ListView` uses `@tanstack/react-virtual` which only renders rows visible in the scroll container. CT tests must set an explicit `height` on the mount container (e.g. `{ width: 400, height: 700 }`) or override the virtualizer's scroll container height via a `style` prop; otherwise the virtualizer calculates zero visible items and renders nothing. The `playwright-ct.config.ts` should set `viewport: { width: 400, height: 700 }` and each `mount()` call should pass `{ hooksConfig: { viewport: ... } }` or wrap the component in a `<div style={{ height: 700 }}>` container.
 
 ### `ConversationView.ct.test.tsx`
 
@@ -144,7 +148,7 @@ From the open list panel, send `openConversation` message with a fixture convers
 
 ### Smoke test 3: Back button → returns to list
 
-From conversation view, send `goBackToList` message → assert webview transitions back to list view (folder path heading visible).
+From conversation view, trigger the back navigation by calling `ClaudeHistoryPanel.instance!.navigateToFolder(folderPath)` directly on the extension host side (the test runs in the extension host process and has access to the module). Do not attempt to drive this from the webview DOM — the VS Code webview `postMessage` bridge is not directly accessible from `@vscode/test-electron` tests without additional scaffolding. Assert webview transitions back to list view (folder path heading visible).
 
 ### Smoke test 4: sameTab vs newTab setting
 
@@ -157,7 +161,7 @@ Set `claudeHistory.folderNavigation` to `newTab`, open two different folders →
 ## `package.json` Script Additions
 
 ```json
-"test:webview": "playwright test -c playwright-ct.config.ts",
+"test:webview": "playwright test -c playwright/playwright-ct.config.ts",
 "test:e2e":     "node e2e/runTests.js",
 "test:all":     "npm test && npm run test:webview && npm run test:e2e"
 ```
