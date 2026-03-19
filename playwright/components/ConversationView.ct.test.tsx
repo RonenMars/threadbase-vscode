@@ -53,12 +53,9 @@ test('thinking block expands on click', async ({ mount, page }) => {
 test('navigation counter excludes tool-result messages', async ({ mount, page }) => {
   // 5 messages total, 2 are isToolResult — counter shows total of 3
   await mount(<ConversationView {...baseProps} conversation={mockConversationWithToolResults} />)
-  // The nav counter renders: <span>{currentIndex+1}</span> <span>/</span> <span>{totalMessages}</span>
-  // Find the total count span: it follows the "/" span and shows the total
-  const navSpans = page.locator('nav, [style*="justify-content: center"]').locator('span')
-  // Locate the span that contains just "/" and then the next sibling for total
-  // Simpler: find all spans, the total is a standalone number after "/"
-  const totalSpan = page.locator('span').filter({ hasText: /^3$/ }).nth(0)
+  // Nav counter: <span>position</span> <span>/</span> <span>total</span>
+  // Target totalMessages via the span immediately after the "/" separator
+  const totalSpan = page.locator('span').filter({ hasText: /^\/$/ }).locator('+ span')
   await expect(totalSpan).toHaveText('3')
   await expect(page).toHaveScreenshot('conversation-view-nav-counter.png')
 })
@@ -69,11 +66,11 @@ test('navigation counter increments on prev button click', async ({ mount, page 
   await mount(<ConversationView {...baseProps} />)
   // Start at last message (index 1). Click "First message" to navigate to index 0.
   const firstBtn = page.getByTitle('First message')
-  if (await firstBtn.isEnabled()) {
-    await firstBtn.click()
-    // Now at index 0 → counter shows "1 / 2"
-    const totalSpan = page.locator('span').filter({ hasText: /^2$/ }).nth(0)
-    await expect(totalSpan).toHaveText('2')
-  }
+  // After mount, useEffect sets currentIndex to last message (index 1), so button is enabled
+  await expect(firstBtn).toBeEnabled()
+  await firstBtn.click()
+  // Now at index 0 → counter shows "1 / 2"
+  const totalSpan = page.locator('span').filter({ hasText: /^\/$/ }).locator('+ span')
+  await expect(totalSpan).toHaveText('2')
   await expect(page).toHaveScreenshot('conversation-view-nav-first-message.png')
 })
