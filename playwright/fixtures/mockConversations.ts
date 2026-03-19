@@ -63,6 +63,7 @@ export const mockSubagentConversations: ConversationMeta[] = [
     lastMessageSender: 'assistant',
     account: 'default',
     isSubagent: true,
+    // parentSessionId is the parent's file path (= parent's id), NOT parent's sessionId
     parentSessionId: '/projects/myapp/.claude/projects/-projects-myapp/parent.jsonl',
   },
 ]
