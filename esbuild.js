@@ -30,18 +30,6 @@ const webviewOptions = {
   logLevel: 'info',
 }
 
-const webviewListOptions = {
-  entryPoints: ['src/webview-ui-list/main.tsx'],
-  bundle: true,
-  platform: 'browser',
-  target: 'es2020',
-  jsx: 'automatic',
-  outfile: 'out/webview-list/main.js',
-  sourcemap: !production,
-  minify: production,
-  logLevel: 'info',
-}
-
 function buildTailwind() {
   const minifyFlag = production ? '--minify' : ''
   execSync(`npx @tailwindcss/cli -i ${tailwindInput} -o ${tailwindOutput} ${minifyFlag}`, { stdio: 'inherit' })
@@ -59,18 +47,16 @@ async function build() {
   if (watch) {
     buildTailwind()
     watchTailwind()
-    const [extCtx, webCtx, webListCtx] = await Promise.all([
+    const [extCtx, webCtx] = await Promise.all([
       esbuild.context(extensionOptions),
       esbuild.context(webviewOptions),
-      esbuild.context(webviewListOptions),
     ])
-    await Promise.all([extCtx.watch(), webCtx.watch(), webListCtx.watch()])
+    await Promise.all([extCtx.watch(), webCtx.watch()])
     console.log('Watching...')
   } else {
     await Promise.all([
       esbuild.build(extensionOptions),
       esbuild.build(webviewOptions),
-      esbuild.build(webviewListOptions),
     ])
     buildTailwind()
   }
