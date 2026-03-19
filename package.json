@@ -118,6 +118,16 @@
           "type": "string",
           "default": "default",
           "description": "Default profile ID to use for scanning"
+        },
+        "claudeHistory.folderNavigation": {
+          "type": "string",
+          "enum": ["sameTab", "newTab"],
+          "enumDescriptions": [
+            "Open all folder conversations in the same panel, replacing the current view",
+            "Open each folder in a new editor tab"
+          ],
+          "default": "sameTab",
+          "description": "Controls how folder clicks in the sidebar open conversation panels."
         }
       }
     },
