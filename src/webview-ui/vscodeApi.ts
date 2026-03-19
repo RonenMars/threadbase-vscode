@@ -1,4 +1,4 @@
-import type { WebviewMessage } from '../webview/protocol'
+import type { WebviewMessage } from '../webview/unifiedProtocol'
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void
