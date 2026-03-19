@@ -121,10 +121,7 @@
         },
         "claudeHistory.folderNavigation": {
           "type": "string",
-          "enum": [
-            "sameTab",
-            "newTab"
-          ],
+          "enum": ["sameTab", "newTab"],
           "enumDescriptions": [
             "Open all folder conversations in the same panel, replacing the current view",
             "Open each folder in a new editor tab"
