@@ -121,7 +121,10 @@
         },
         "claudeHistory.folderNavigation": {
           "type": "string",
-          "enum": ["sameTab", "newTab"],
+          "enum": [
+            "sameTab",
+            "newTab"
+          ],
           "enumDescriptions": [
             "Open all folder conversations in the same panel, replacing the current view",
             "Open each folder in a new editor tab"
@@ -188,6 +191,9 @@
     "watch": "node esbuild.js --watch",
     "test": "npx vitest run",
     "test:watch": "npx vitest",
+    "test:webview": "playwright test -c playwright/playwright-ct.config.ts",
+    "test:webview:update": "playwright test -c playwright/playwright-ct.config.ts --update-snapshots",
+    "test:all": "npm test && npm run test:webview",
     "vscode:prepublish": "node esbuild.js --production"
   },
   "dependencies": {
@@ -201,6 +207,8 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
+    "@playwright/experimental-ct-react": "^1.58.2",
+    "@playwright/test": "^1.58.2",
     "@tailwindcss/cli": "^4.2.1",
     "@types/node": "^25.5.0",
     "@types/react": "^19.2.14",
