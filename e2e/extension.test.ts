@@ -30,9 +30,20 @@ suite('Unified Panel E2E Smoke Tests', function () {
   })
 
   setup(async () => {
-    // Close all editors between tests for a clean state
     await vscode.commands.executeCommand('workbench.action.closeAllEditors')
-    await new Promise(r => setTimeout(r, 300))
+    // Poll until all webview tabs are closed (not just a fixed delay)
+    const deadline = Date.now() + 3000
+    while (Date.now() < deadline) {
+      if (getWebviewTabs().length === 0) break
+      await new Promise(r => setTimeout(r, 200))
+    }
+  })
+
+  teardown(async () => {
+    // Restore default config after each test so mutations don't leak
+    await vscode.workspace
+      .getConfiguration('claudeHistory')
+      .update('folderNavigation', 'sameTab', vscode.ConfigurationTarget.Global)
   })
 
   test('Smoke 1: openWorkspace command creates a webview panel', async () => {
@@ -55,33 +66,28 @@ suite('Unified Panel E2E Smoke Tests', function () {
     assert.strictEqual(tabs.length, 1, 'sameTab mode should reuse the panel (only 1 webview tab)')
   })
 
-  test('Smoke 3: openFolder command opens a panel', async () => {
-    const folderPath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
-    assert.ok(folderPath, 'Test workspace should have a folder')
-
-    // claudeHistory.openWorkspace opens a panel for the current workspace folder
+  test('Smoke 3: refresh command keeps panel open', async () => {
+    // Open a panel, then call refresh — panel should survive without crashing
     await vscode.commands.executeCommand('claudeHistory.openWorkspace')
-    const tab = await waitForWebviewTab()
-    assert.ok(tab, 'A webview panel should be open after openWorkspace')
+    await waitForWebviewTab()
+
+    await vscode.commands.executeCommand('claudeHistory.refresh')
+    await new Promise(r => setTimeout(r, 500))
+
+    const tabs = getWebviewTabs()
+    assert.ok(tabs.length > 0, 'Panel should remain open after claudeHistory.refresh')
   })
 
-  test('Smoke 4: newTab mode creates separate panels per folder', async () => {
+  test('Smoke 4: newTab mode opens a panel without crashing', async () => {
     await vscode.workspace
       .getConfiguration('claudeHistory')
       .update('folderNavigation', 'newTab', vscode.ConfigurationTarget.Global)
 
-    // Open workspace folder twice — in newTab mode this SHOULD reuse (same folder path).
-    // The meaningful test for newTab is: after setting newTab, opening twice gives 1 panel
-    // (same folder → returns early), and only 1 panel is visible (not 2).
-    // To test 2-panel creation we'd need 2 distinct folders, which requires fixture setup.
-    // So: verify the panel opens and the extension doesn't crash in newTab mode.
+    // Two distinct folder paths would be needed to test separate-panel creation,
+    // but the test workspace only has one folder. Verify the extension doesn't crash.
     await vscode.commands.executeCommand('claudeHistory.openWorkspace')
     const tab = await waitForWebviewTab()
     assert.ok(tab, 'newTab mode should open a webview panel')
-
-    // Restore default
-    await vscode.workspace
-      .getConfiguration('claudeHistory')
-      .update('folderNavigation', 'sameTab', vscode.ConfigurationTarget.Global)
+    // Config restored in teardown()
   })
 })
