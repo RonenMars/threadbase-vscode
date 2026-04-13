@@ -13,6 +13,7 @@
   "activationEvents": [
     "onStartupFinished"
   ],
+  "icon": "icons/icon.png",
   "main": "./out/extension.js",
   "contributes": {
     "viewsContainers": {
