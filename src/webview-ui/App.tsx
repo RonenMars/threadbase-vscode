@@ -2,11 +2,8 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import type { Conversation, ConversationMessage, ExportFormat } from './types'
 import type { ExtensionMessage } from '../webview/protocol'
 import { postMessage } from './vscodeApi'
-import { MessageContent } from '@threadbase/ui'
+import { MessageContent, ToolInvocationBadge, MessageNavigation, ErrorBoundary } from '@threadbase/ui'
 import ToolResultCard from './components/ToolResultCard'
-import ToolInvocationBadge from './components/ToolInvocationBadge'
-import MessageNavigation from './components/MessageNavigation'
-import ErrorBoundary from './components/ErrorBoundary'
 import TeamBadge from './components/TeamBadge'
 
 const s = {
