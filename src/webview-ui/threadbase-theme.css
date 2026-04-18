@@ -1,0 +1,19 @@
+/* Threadbase UI theme mapping — VSCode (delegates to host theme) */
+:root {
+  --tb-text: var(--vscode-foreground);
+  --tb-text-muted: var(--vscode-descriptionForeground);
+  --tb-bg: var(--vscode-editor-background);
+  --tb-bg-surface: var(--vscode-badge-background);
+  --tb-bg-surface-hover: var(--vscode-list-hoverBackground);
+  --tb-border: var(--vscode-widget-border);
+  --tb-diff-added-bg: rgba(74, 222, 128, 0.1);
+  --tb-diff-added-text: var(--vscode-terminal-ansiGreen);
+  --tb-diff-removed-bg: rgba(248, 113, 113, 0.1);
+  --tb-diff-removed-text: var(--vscode-terminal-ansiRed, #f87171);
+  --tb-code-bg: var(--vscode-textBlockQuote-background);
+  --tb-code-text: var(--vscode-foreground);
+  --tb-accent: var(--vscode-terminal-ansiBlue);
+  --tb-success: var(--vscode-terminal-ansiGreen);
+  --tb-error: var(--vscode-terminal-ansiRed, #f87171);
+  --tb-warning: var(--vscode-terminal-ansiYellow);
+}
