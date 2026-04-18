@@ -12,22 +12,15 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "sourceMap": true,
-    "declaration": true,
-    "paths": {
-      "@threadbase/core": [
-        "./packages/threadbase-core/src/index.ts"
-      ]
-    }
+    "declaration": true
   },
   "include": [
-    "src/**/*",
-    "packages/threadbase-core/src/**/*"
+    "src/**/*"
   ],
   "exclude": [
     "src/webview-ui/**/*",
     "src/webview-ui-list/**/*",
     "node_modules",
-    "out",
-    "packages/threadbase-core/dist"
+    "out"
   ]
 }
