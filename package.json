@@ -119,6 +119,19 @@
           "type": "string",
           "default": "default",
           "description": "Default profile ID to use for scanning"
+        },
+        "claudeHistory.folderNavigation": {
+          "type": "string",
+          "enum": [
+            "sameTab",
+            "newTab"
+          ],
+          "enumDescriptions": [
+            "Open all folder conversations in the same panel, replacing the current view",
+            "Open each folder in a new editor tab"
+          ],
+          "default": "sameTab",
+          "description": "Controls how folder clicks in the sidebar open conversation panels."
         }
       }
     },
@@ -179,6 +192,11 @@
     "watch": "node esbuild.js --watch",
     "test": "npx vitest run",
     "test:watch": "npx vitest",
+    "test:webview": "playwright test -c playwright/playwright-ct.config.ts",
+    "test:webview:update": "playwright test -c playwright/playwright-ct.config.ts --update-snapshots",
+    "test:all": "npm test && npm run test:webview",
+    "test:e2e:build": "tsc -p e2e/tsconfig.json",
+    "test:e2e": "npm run build && npm run test:e2e:build && node out/e2e/runTests.js",
     "vscode:prepublish": "node esbuild.js --production"
   },
   "dependencies": {
@@ -194,12 +212,16 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
+    "@playwright/experimental-ct-react": "^1.58.2",
+    "@playwright/test": "^1.58.2",
     "@tailwindcss/cli": "^4.2.1",
+    "@types/mocha": "^10.0.10",
     "@types/node": "^25.5.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@types/vscode": "^1.110.0",
     "@vitest/coverage-v8": "^4.1.0",
+    "@vscode/test-electron": "^2.5.2",
     "esbuild": "^0.27.4",
     "jsdom": "^29.0.0",
     "tailwindcss": "^4.2.1",

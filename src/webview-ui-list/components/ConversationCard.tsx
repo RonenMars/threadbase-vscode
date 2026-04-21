@@ -1,5 +1,5 @@
-import type { ConversationMeta } from '../types'
-import { postMessage } from '../vscodeApi'
+import type { ConversationMeta } from '../../core/types'
+import { postMessage } from '../../webview-ui/vscodeApi'
 
 interface Props { meta: ConversationMeta }
 

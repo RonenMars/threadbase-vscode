@@ -7,6 +7,7 @@ export default defineConfig({
       'src/core/**/*.test.ts',
       'src/services/**/*.test.ts',
       'src/providers/**/*.test.ts',
+      'src/webview/**/*.test.ts',
     ],
     exclude: ['src/webview-ui/**'],
   },

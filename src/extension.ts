@@ -2,9 +2,8 @@ import * as vscode from 'vscode'
 import { basename } from 'path'
 import { HistoryService } from './services/HistoryService'
 import { ConversationTreeProvider, ConversationItem, PathSegmentItem } from './providers/ConversationTreeProvider'
-import { ConversationPanel } from './webview/ConversationPanel'
-import { ConversationListPanel } from './webview/ConversationListPanel'
-import type { SessionInfo } from './webview/listProtocol'
+import { ClaudeHistoryPanel } from './webview/ClaudeHistoryPanel'
+import type { SessionInfo } from './webview/unifiedProtocol'
 import type { DateRangeOption } from './core/types'
 import type { ProviderSession } from '@threadbase/core'
 
@@ -123,11 +122,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const terminalId = (await terminal.processId) ?? Date.now()
     const session: SessionInfo = { terminalId, name, folderPath, startedAt: new Date().toISOString() }
     sessions.set(terminal, session)
-    for (const panel of ConversationListPanel.panels.values()) {
-      if (panel.folderPath === folderPath) {
-        panel.sendMessage({ type: 'sessionOpened', session })
-      }
-    }
+    ClaudeHistoryPanel.notifySessionOpened(folderPath, session)
   }
 
   function focusSession(terminalId: number): void {
@@ -156,9 +151,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await context.globalState.update(KEY_SEARCH_QUERY, query)
       vscode.commands.executeCommand('setContext', 'claudeHistorySearchActive', query.length > 0)
       // Notify open panels of query change
-      for (const panel of ConversationPanel.panels.values()) {
-        panel.sendHighlightQuery(query)
-      }
+      ClaudeHistoryPanel.sendHighlightQueryToAll(query)
     })
   )
 
@@ -170,9 +163,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       updateTreeDescription()
       await context.globalState.update(KEY_SEARCH_QUERY, '')
       vscode.commands.executeCommand('setContext', 'claudeHistorySearchActive', false)
-      for (const panel of ConversationPanel.panels.values()) {
-        panel.sendHighlightQuery('')
-      }
+      ClaudeHistoryPanel.sendHighlightQueryToAll('')
     })
   )
 
@@ -277,9 +268,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       vscode.commands.executeCommand('setContext', 'claudeHistorySearchActive', false)
       vscode.commands.executeCommand('setContext', 'claudeHistoryProjectFilterActive', false)
       vscode.commands.executeCommand('setContext', 'claudeHistoryDateFilterActive', false)
-      for (const panel of ConversationPanel.panels.values()) {
-        panel.sendHighlightQuery('')
-      }
+      ClaudeHistoryPanel.sendHighlightQueryToAll('')
     })
   )
 
@@ -304,10 +293,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.window.showErrorMessage('Conversation not found')
         return
       }
-      await ConversationPanel.openConversation(context, conversation, historyService ?? undefined)
+      await ClaudeHistoryPanel.openConversation(context, conversation, historyService)
       if (activeSearchQuery) {
-        const panel = ConversationPanel.panels.get(conversation.id)
-        panel?.sendHighlightQuery(activeSearchQuery)
+        ClaudeHistoryPanel.sendHighlightQueryToAll(activeSearchQuery)
       }
     })
   )
@@ -333,21 +321,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const session = sessions.get(terminal)
       if (!session) return
       sessions.delete(terminal)
-      for (const panel of ConversationListPanel.panels.values()) {
-        if (panel.folderPath === session.folderPath) {
-          panel.sendMessage({ type: 'sessionClosed', terminalId: session.terminalId })
-        }
-      }
+      ClaudeHistoryPanel.notifySessionClosed(session.folderPath, session.terminalId)
     }),
     vscode.window.onDidChangeActiveTerminal(terminal => {
       if (!terminal) return
       const session = sessions.get(terminal)
       if (!session) return
-      for (const panel of ConversationListPanel.panels.values()) {
-        if (panel.folderPath === session.folderPath) {
-          panel.sendMessage({ type: 'sessionFocused', terminalId: session.terminalId })
-        }
-      }
+      ClaudeHistoryPanel.notifySessionFocused(session.folderPath, session.terminalId)
     }),
   )
 
@@ -358,7 +338,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         if (!historyService) return
         const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item
         if (!folderPath) return
-        await ConversationListPanel.openFolder(
+        await ClaudeHistoryPanel.openFolder(
           context,
           folderPath,
           historyService,
@@ -376,7 +356,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         if (!historyService) return
         const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item
         if (!folderPath) return
-        await ConversationListPanel.openFolder(
+        await ClaudeHistoryPanel.openFolder(
           context,
           folderPath,
           historyService,
@@ -394,7 +374,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         if (!historyService) return
         const folderPath = item instanceof PathSegmentItem ? item.node.fullPath : item
         if (!folderPath) return
-        await ConversationListPanel.openFolder(
+        await ClaudeHistoryPanel.openFolder(
           context,
           folderPath,
           historyService,

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { SortOption, DateRangeOption } from '../types'
+import type { SortOption, DateRangeOption } from '../../core/types'
 
 interface Props {
   sortBy: SortOption

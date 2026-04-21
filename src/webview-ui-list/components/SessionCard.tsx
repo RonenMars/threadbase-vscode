@@ -1,5 +1,5 @@
-import type { SessionInfo } from '../types'
-import { postMessage } from '../vscodeApi'
+import type { SessionInfo } from '../../webview/unifiedProtocol'
+import { postMessage } from '../../webview-ui/vscodeApi'
 
 interface Props { session: SessionInfo; isFocused: boolean }
 
