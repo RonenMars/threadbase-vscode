@@ -68,6 +68,11 @@ export function ConversationCard({ meta }: Props) {
         )}
         {meta.messageCount} messages
       </div>
+      {meta.firstMessage && (
+        <div style={{ fontSize: 10, color: 'var(--vscode-descriptionForeground)', marginTop: 2, paddingLeft: isSubagent ? 17 : 0 }}>
+          Started: {formatCompactDate(meta.firstMessage.timestamp)}
+        </div>
+      )}
     </div>
   )
 }
@@ -84,4 +89,13 @@ function formatTimeAgo(iso: string): string {
   if (d === 1) return 'yesterday'
   if (d < 7) return `${d}d ago`
   return new Date(iso).toLocaleDateString()
+}
+
+function formatCompactDate(iso: string): string {
+  const d = new Date(iso)
+  const month = d.toLocaleString('en-US', { month: 'short' })
+  const day = d.getDate()
+  const hours = d.getHours().toString().padStart(2, '0')
+  const mins = d.getMinutes().toString().padStart(2, '0')
+  return `${month} ${day}, ${hours}:${mins}`
 }

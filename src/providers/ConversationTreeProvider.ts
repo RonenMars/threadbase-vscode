@@ -176,7 +176,14 @@ export class ConversationItem extends vscode.TreeItem {
     super(label, state)
 
     this.description = formatTimeAgo(meta.timestamp)
-    this.tooltip = meta.preview
+    let tooltip = meta.preview ?? ''
+    if (meta.firstMessage) {
+      tooltip += `\nStarted: ${new Date(meta.firstMessage.timestamp).toLocaleString()}`
+    }
+    if (meta.lastMessage) {
+      tooltip += `\nLast activity: ${new Date(meta.lastMessage.timestamp).toLocaleString()}`
+    }
+    this.tooltip = tooltip
     this.contextValue = meta.isSubagent ? 'subagentConversation' : meta.isTeammate ? 'teammateConversation' : 'conversation'
     this.iconPath = meta.isSubagent
       ? new vscode.ThemeIcon('hubot', new vscode.ThemeColor('terminal.ansiYellow'))
