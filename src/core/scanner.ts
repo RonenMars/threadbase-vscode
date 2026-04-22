@@ -136,6 +136,8 @@ export class ConversationScanner {
     let isTeammate = false;
     let teamName = "";
     let firstUserSeen = false;
+    let firstMessage: { text: string; timestamp: string } | null = null;
+    let lastMessage: { text: string; timestamp: string } | null = null;
     const previewParts: string[] = [];
     const snippetParts: string[] = [];
     let snippetLength = 0;
@@ -178,6 +180,11 @@ export class ConversationScanner {
             if (entry.type === "user" || entry.type === "assistant") {
               lastMessageSender = entry.type;
             }
+            const ts = entry.timestamp || "";
+            if (!firstMessage) {
+              firstMessage = { text: content.slice(0, 200), timestamp: ts };
+            }
+            lastMessage = { text: content.slice(0, 200), timestamp: ts };
             if (previewParts.join(" ").length < PREVIEW_MAX) {
               previewParts.push(content);
             }
@@ -231,6 +238,8 @@ export class ConversationScanner {
       contentSnippet: snippetParts.join(" "),
       lastMessageSender,
       account,
+      firstMessage,
+      lastMessage,
       isSubagent: isSubagent || undefined,
       isTeammate: isTeammate || undefined,
       teamName: teamName || undefined,

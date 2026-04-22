@@ -15,6 +15,11 @@ export interface ConversationMessage {
 
 export type Account = string  // profile id, e.g. "default", "work", custom uuid
 
+export interface MessageSnapshot {
+  text: string;
+  timestamp: string;
+}
+
 export interface ConversationMeta {
   id: string
   filePath: string
@@ -27,6 +32,8 @@ export interface ConversationMeta {
   preview: string
   contentSnippet: string
   lastMessageSender: 'user' | 'assistant'
+  firstMessage: MessageSnapshot | null;
+  lastMessage: MessageSnapshot | null;
   account: Account
   isSubagent?: boolean
   isTeammate?: boolean

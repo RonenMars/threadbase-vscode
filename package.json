@@ -132,6 +132,19 @@
           ],
           "default": "sameTab",
           "description": "Controls how folder clicks in the sidebar open conversation panels."
+        },
+        "claudeHistory.historyMessageDisplay": {
+          "type": "string",
+          "enum": [
+            "first",
+            "last"
+          ],
+          "enumDescriptions": [
+            "Show the first message of the conversation",
+            "Show the last message of the conversation"
+          ],
+          "default": "first",
+          "description": "Controls whether conversation cards show the first or last message as a preview."
         }
       }
     },

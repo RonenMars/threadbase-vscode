@@ -35,6 +35,8 @@ const MOCK_META: ConversationMeta = {
   preview: 'How do I fix the auth flow?',
   contentSnippet: 'How do I fix the auth flow? Use JWT...',
   lastMessageSender: 'assistant',
+  firstMessage: null,
+  lastMessage: null,
   account: 'default',
 }
 

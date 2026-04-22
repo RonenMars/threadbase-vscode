@@ -14,6 +14,8 @@ const MOCK_META: ConversationMeta = {
   preview: 'How do I fix the authentication?',
   contentSnippet: 'How do I fix the authentication? You can use JWT tokens...',
   lastMessageSender: 'assistant',
+  firstMessage: null,
+  lastMessage: null,
   account: 'default',
 }
 

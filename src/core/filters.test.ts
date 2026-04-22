@@ -14,6 +14,8 @@ const makeMeta = (overrides: Partial<ConversationMeta>): ConversationMeta => ({
   preview: 'preview',
   contentSnippet: 'snippet',
   lastMessageSender: 'assistant',
+  firstMessage: null,
+  lastMessage: null,
   account: 'default',
   ...overrides,
 })
