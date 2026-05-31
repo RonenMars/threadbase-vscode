@@ -215,7 +215,7 @@
   "dependencies": {
     "@threadbase/core": "github:RonenMars/threadbase-core",
     "@threadbase/ui": "github:RonenMars/threadbase-ui",
-    "@tanstack/react-virtual": "^3.13.22",
+    "@tanstack/react-virtual": "^3.13.26",
     "@uiw/react-json-view": "^2.0.0-alpha.41",
     "fast-glob": "^3.3.3",
     "flexsearch": "^0.8.212",
